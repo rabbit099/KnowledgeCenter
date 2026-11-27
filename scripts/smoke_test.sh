@@ -19,6 +19,9 @@
 # on 80/443 is not disturbed. SMOKE_KEEP=1 leaves a passing stack running (for measurements)
 # and prints the command that removes it.
 set -euo pipefail
+# With pipefail, never `producer | grep -q`: grep stops at the first match, the producer gets
+# SIGPIPE and the pipeline fails although it matched (a false "missing", or a leak not seen).
+# Such checks use `grep ... >/dev/null`, which reads the whole input.
 
 cd "$(dirname "$0")/.."
 PREFIX="${SMOKE_IMAGE_PREFIX:-local/baza-wiedzy}"
@@ -304,13 +307,13 @@ case "$(curl -sk -c "$JAR" -b "$JAR" "$BASE$SCAN_DOC")" in
     *"tekst z OCR"*) echo "    document page: \"tekst z OCR\"" ;;
     *) echo "FAILED: the document page does not say \"tekst z OCR\""; exit 1 ;;
 esac
-if compose logs --no-color worker ocr-worker 2>&1 | grep -qi "odbioru\|chłodniczych"; then
+if compose logs --no-color worker ocr-worker 2>&1 | grep -i "odbioru\|chłodniczych" >/dev/null; then
     echo "FAILED: recognised text appears in the worker or ocr-worker log"; exit 1
 fi
 echo "    worker and ocr-worker logs: no recognised text"
-compose logs --no-color ocr-worker 2>&1 | grep -q "ocr: done version=" \
+compose logs --no-color ocr-worker 2>&1 | grep "ocr: done version=" >/dev/null \
     || { echo "FAILED: the OCR did not run in ocr-worker"; exit 1; }
-if compose logs --no-color worker 2>&1 | grep -q "ocr: done version="; then
+if compose logs --no-color worker 2>&1 | grep "ocr: done version=" >/dev/null; then
     echo "FAILED: OCR ran in the ordinary worker (it must only consume the queue ingestion)"; exit 1
 fi
 echo "    OCR ran in ocr-worker, not in worker"
@@ -381,20 +384,35 @@ case "$page" in
     *"razem większe niż dozwolony rozmiar (3 MB)"*413) echo "    3.3 MB form: refused by the application with a message (413)" ;;
     *) echo "FAILED: a form above UPLOAD_MAX_TOTAL_MB is not refused readably"; exit 1 ;;
 esac
-head -c $((5 * 1024 * 1024)) /dev/zero | tr '\0' 'a' > "$HUGE"   # 5 MB: proxy limit 4
-page="$(curl -sk -c "$JAR" -b "$JAR" -w '%{http_code}' -X POST "$BASE/documents/upload" \
-    -H "X-CSRF-Token: $TOKEN" -F "files=@$HUGE;filename=huge.txt")"
-case "$page" in
-    *"razem większe niż dozwolony rozmiar"*413) echo "    5 MB form with Content-Length: refused by the application with a message (413)" ;;
-    *) echo "FAILED: a 5 MB form is not refused readably: ${page: -60}"; exit 1 ;;
-esac
-# Without Content-Length (chunked): the application or, past MAX_REQUEST_MB, the proxy's own page.
-page="$(curl -sk -c "$JAR" -b "$JAR" -w '%{http_code}' -X POST "$BASE/documents/upload" \
-    -H "Transfer-Encoding: chunked" -H "X-CSRF-Token: $TOKEN" -F "files=@$HUGE;filename=huge.txt")"
-case "$page" in
-    *"razem większe niż dozwolony rozmiar"*413|*"Za duże żądanie"*413) echo "    5 MB chunked form: readable message (413)" ;;
-    *) echo "FAILED: an oversized chunked form gives no readable message: ${page: -60}"; exit 1 ;;
-esac
+head -c $((5 * 1024 * 1024)) /dev/zero | tr '\0' 'a' > "$HUGE"   # 5 MB: proxy limit 4 (MiB)
+# Above MAX_REQUEST_MB the proxy refuses: with Content-Length at once, before the application
+# (Caddyfile, @too_large), without it when the body passes the limit. A client still sending may
+# see the connection closed instead of the page (curl 92 HTTP/2 stream, 55/56 send/receive), so
+# that is accepted, but only together with the proof that the proxy refused this request (a 413
+# in its log), that nothing was stored (documents, upload batches) and that the next request works.
+proxy_413s() { compose logs --no-color proxy 2>/dev/null | awk '/"uri":"\/documents\/upload/ && /"status":413/ {n++} END {print n+0}'; }
+doc_count() { compose exec -T db psql -U postgres -d "${APP_DB_NAME:-baza_wiedzy}" -tAc 'SELECT count(*) FROM doc_documents'; }
+batch_count() { compose exec -T app sh -c 'ls -1 /data/storage/.batches 2>/dev/null | wc -l'; }
+oversized() {  # oversized <label> <curl options...>
+    local label="$1" logged docs batches page rc outcome; shift
+    logged="$(proxy_413s)"; docs="$(doc_count)"; batches="$(batch_count)"
+    if page="$(curl -sk -c "$JAR" -b "$JAR" -w '%{http_code}' "$@" -X POST "$BASE/documents/upload" \
+        -H "X-CSRF-Token: $TOKEN" -F "files=@$HUGE;filename=huge.txt")"; then rc=0; else rc=$?; fi
+    case "$rc:$page" in
+        0:*"Za duże żądanie"*413) outcome="the proxy's page (413)" ;;
+        92:*|55:*|56:*) outcome="connection closed by the proxy (curl exit $rc)" ;;
+        *) echo "FAILED: $label: neither the proxy's 413 page nor a closed connection (curl exit $rc): ${page: -80}"; exit 1 ;;
+    esac
+    for _ in $(seq 20); do [ "$(proxy_413s)" -gt "$logged" ] && break; sleep 0.5; done
+    [ "$(proxy_413s)" -gt "$logged" ] || { echo "FAILED: $label: no 413 for the upload in the proxy log"; exit 1; }
+    [ "$(doc_count)" = "$docs" ] || { echo "FAILED: $label: a document was stored ($docs -> $(doc_count))"; exit 1; }
+    [ "$(batch_count)" = "$batches" ] || { echo "FAILED: $label: an upload batch was stored"; exit 1; }
+    expect "$label, then /ready" 200 "$(status "$BASE/ready")"
+    echo "    $label: $outcome; 413 in the proxy log, no document, no batch"
+}
+oversized "5 MB form with Content-Length (HTTP/2)" --http2
+oversized "5 MB form with Content-Length (HTTP/1.1, no Expect: like a browser)" --http1.1 -H "Expect:"
+oversized "5 MB form without Content-Length (HTTP/1.1 chunked)" --http1.1 -H "Transfer-Encoding: chunked"
 rm -f "$MULTI_A" "$MULTI_B" "$BIG" "$HUGE" "$HEADERS"
 upload_and_wait "$SAMPLE_TXT" "smoke Łódź.txt" text/plain
 TXT_DOC="$LAST_DOC"
@@ -410,7 +428,7 @@ cmp -s "$DOWNLOAD" "$SAMPLE_TXT" || { echo "FAILED: the downloaded file differs 
 for wanted in "content-type: application/octet-stream" "x-content-type-options: nosniff" \
     "content-disposition: attachment; filename=\"smoke Lodz.txt\"; filename\*=UTF-8''smoke%20%C5%81%C3%B3d%C5%BA.txt" \
     "content-security-policy: default-src 'none'; sandbox"; do
-    tr -d '\r' < "$HEADERS" | grep -qi "^$wanted\$" || { echo "FAILED: download header missing: $wanted"; exit 1; }
+    tr -d '\r' < "$HEADERS" | grep -i "^$wanted\$" >/dev/null || { echo "FAILED: download header missing: $wanted"; exit 1; }
 done
 echo "    download headers: ok"
 # Search finds the published TXT through the proxy: an inflected form (Polish dictionary) and
@@ -435,24 +453,24 @@ expect "search with an unbalanced quote" 200 "$(status "$BASE/search?q=%22$PHRAS
 curl -sk -D "$HEADERS" -o /dev/null "$BASE/documents?q=$PHRASE"  # no session: login redirect
 grep -qi "^location: /login?next=.*$PHRASE" "$HEADERS" \
     || { echo "FAILED: the login redirect does not carry the request (test is not meaningful)"; exit 1; }
-tr -d '\r' < "$HEADERS" | grep -qi "^referrer-policy: same-origin$" \
+tr -d '\r' < "$HEADERS" | grep -i "^referrer-policy: same-origin$" >/dev/null \
     || { echo "FAILED: Referrer-Policy: same-origin missing"; exit 1; }
 rm -f "$HEADERS"
 # Wait until the proxy has written the filtered request (its log is flushed asynchronously).
 for _ in $(seq 1 15); do
-    compose logs --no-color proxy 2>&1 | grep -q '/documents?\[removed\]' && break
+    compose logs --no-color proxy 2>&1 | grep '/documents?\[removed\]' >/dev/null && break
     sleep 1
 done
-if compose logs --no-color proxy app worker ocr-worker db 2>&1 | grep -q "$PHRASE"; then
+if compose logs --no-color proxy app worker ocr-worker db 2>&1 | grep "$PHRASE" >/dev/null; then
     echo "FAILED: the search phrase appears in a container log:"
     compose logs --no-color proxy app worker ocr-worker db 2>&1 | grep -n "$PHRASE" | cut -c1-200
     exit 1
 fi
 # File names and CSRF tokens stay out of the proxy log as well (Content-Disposition, X-CSRF-Token).
-if compose logs --no-color proxy 2>&1 | grep -qi 'smoke Lodz\|smoke%20\|Content-Disposition\|X-Csrf-Token'; then
+if compose logs --no-color proxy 2>&1 | grep -i 'smoke Lodz\|smoke%20\|Content-Disposition\|X-Csrf-Token' >/dev/null; then
     echo "FAILED: the proxy log contains a file name or a CSRF token"; exit 1
 fi
-compose logs --no-color proxy 2>&1 | grep -q '/documents?\[removed\]' \
+compose logs --no-color proxy 2>&1 | grep '/documents?\[removed\]' >/dev/null \
     || { echo "FAILED: the proxy access log does not show the filtered request"; exit 1; }
 echo "    proxy, app, worker, ocr-worker, db logs: no search phrase; proxy log: no file name, no CSRF token"
 

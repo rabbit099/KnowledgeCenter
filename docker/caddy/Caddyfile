@@ -40,8 +40,17 @@ http://{$PUBLIC_HOSTNAME} {
 https://{$PUBLIC_HOSTNAME} {
 	import tls-{$TLS_MODE}
 	encode zstd gzip
+	# MAX_REQUEST_MB in MiB, like the application's limits (UPLOAD_MAX_TOTAL_MB + 1 must stay
+	# above the application's own limit; "MB" would be 10^6 bytes, below it). A body announced
+	# larger than that (Content-Length) is refused here at once, before the application sees it:
+	# otherwise the application answers early from the same header while the proxy is still
+	# forwarding the body, and the cut at the limit below races with that answer (the client may
+	# get a reset stream instead of a 413; found by make smoke in CI). The cut below then only
+	# applies to bodies without Content-Length (chunked), which browsers do not send for forms.
+	@too_large expression `{http.request.header.Content-Length} != "" && int({http.request.header.Content-Length}) > {$MAX_REQUEST_MB:501} * 1048576`
+	error @too_large 413
 	request_body {
-		max_size {$MAX_REQUEST_MB:501}MB
+		max_size {$MAX_REQUEST_MB:501}MiB
 	}
 	header {
 		Strict-Transport-Security "max-age=31536000"
@@ -51,7 +60,7 @@ https://{$PUBLIC_HOSTNAME} {
 		-Server
 	}
 	reverse_proxy app:8000
-	# A request body above MAX_REQUEST_MB is cut off here (413). The application refuses forms
+	# A request body above MAX_REQUEST_MB is refused here (413). The application refuses forms
 	# above UPLOAD_MAX_TOTAL_MB itself with a message in the form; this page covers the rest
 	# (browser without JavaScript, MAX_REQUEST_MB lowered), instead of an empty error response.
 	handle_errors 413 {

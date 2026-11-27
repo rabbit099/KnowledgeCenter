@@ -21,7 +21,7 @@ Phase 4: OCR of scanned PDFs and upload of several files. Recommended server: 4 
 - Settings `OCR_ENABLED`, `OCR_LANGUAGES`, `OCR_AUTO_MAX_PAGES`, `OCR_MAX_PAGES`, `OCR_TIMEOUT_SECONDS` (1800 s per document), `OCR_PAGE_TIMEOUT_SECONDS`, `OCR_JOBS`, `OCR_MEMORY_MB`, `OCR_MAX_IMAGE_MPIXELS`, `OCR_ROTATE_THRESHOLD`, `OCR_MEMORY_LIMIT`, `OCR_CPUS` (all in `.env.example`); memory and CPU budget for 8 GB / 4 vCPU in deployment-operations.
 
 ### Changed
-- Default `MAX_REQUEST_MB` 51 → 501 (proxy request limit for the multi-file form). Keep it `UPLOAD_MAX_TOTAL_MB` + 1; an existing `.env` with 51 caps one form at 50 MB in total.
+- Default `MAX_REQUEST_MB` 51 → 501 (proxy request limit for the multi-file form), now counted in MiB like the application's limits (before: 10^6 bytes, so the proxy cut forms the application would still have refused with its own message), and a request whose `Content-Length` is above it gets the proxy's page "Za duże żądanie" (413) at once, before the application (no race between the application's early answer and the cut at the limit; ADR-032). Keep it `UPLOAD_MAX_TOTAL_MB` + 1; an existing `.env` with 51 caps one form at 50 MB in total.
 - Ghostscript removed from the worker image (not needed with the pypdfium rasteriser and text-only output; AGPL; ADR-031).
 - A file identical to a document you can see is no longer uploaded with a warning: it waits for "Wgraj mimo to" / "Pomiń" (per file, for `UPLOAD_BATCH_HOURS`, then removed). Duplicates are computed only against documents the uploader may see.
 - The ordinary `worker` consumes only the queue `ingestion` and never runs OCR.

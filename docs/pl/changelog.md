@@ -21,7 +21,7 @@ Faza 4: OCR zeskanowanych PDF-ów i wgrywanie wielu plików. Zalecany serwer: 4 
 - Ustawienia `OCR_ENABLED`, `OCR_LANGUAGES`, `OCR_AUTO_MAX_PAGES`, `OCR_MAX_PAGES`, `OCR_TIMEOUT_SECONDS` (1800 s na dokument), `OCR_PAGE_TIMEOUT_SECONDS`, `OCR_JOBS`, `OCR_MEMORY_MB`, `OCR_MAX_IMAGE_MPIXELS`, `OCR_ROTATE_THRESHOLD`, `OCR_MEMORY_LIMIT`, `OCR_CPUS` (wszystkie w `.env.example`); budżet pamięci i rdzeni dla 8 GB / 4 vCPU w deployment-operations.
 
 ### Zmieniono
-- Domyślne `MAX_REQUEST_MB` 51 → 501 (limit żądania w proxy dla formularza wielu plików). Trzymaj `UPLOAD_MAX_TOTAL_MB` + 1; istniejący `.env` z 51 ogranicza jeden formularz do 50 MB łącznie.
+- Domyślne `MAX_REQUEST_MB` 51 → 501 (limit żądania w proxy dla formularza wielu plików), liczone teraz w MiB jak limity aplikacji (wcześniej 10^6 bajtów, więc proxy cięło formularze, które aplikacja odrzuciłaby własnym komunikatem), a żądanie z `Content-Length` powyżej limitu dostaje od razu stronę proxy „Za duże żądanie” (413), zanim trafi do aplikacji (bez wyścigu między wczesną odpowiedzią aplikacji a cięciem na limicie; ADR-032). Trzymaj `UPLOAD_MAX_TOTAL_MB` + 1; istniejący `.env` z 51 ogranicza jeden formularz do 50 MB łącznie.
 - Ghostscript usunięty z obrazu workera (niepotrzebny przy rasteryzacji pypdfium i wyniku tylko tekstowym; AGPL; ADR-031).
 - Plik identyczny z dokumentem, który widzisz, nie jest już wgrywany z ostrzeżeniem: czeka na „Wgraj mimo to” / „Pomiń” (dla każdego pliku, przez `UPLOAD_BATCH_HOURS`, potem jest usuwany). Duplikaty są liczone tylko wśród dokumentów, które wgrywający może widzieć.
 - Zwykły `worker` obsługuje tylko kolejkę `ingestion` i nigdy nie uruchamia OCR.

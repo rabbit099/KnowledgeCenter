@@ -93,3 +93,16 @@ def test_relevance_inputs_are_ignored_and_refused_inside_the_repository() -> Non
         assert pattern in ignored
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
     assert "is inside the repository, which is public" in makefile
+
+
+def test_shell_scripts_never_pipe_into_grep_q() -> None:
+    """Under `set -o pipefail`, `producer | grep -q` fails when grep stops at the first match and
+    the producer gets SIGPIPE: a check reported missing although present, or a leak in a log not
+    seen (found by make smoke, 0.5.0). Use `grep ... >/dev/null`, which reads the whole input."""
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted((ROOT / "scripts").glob("*.sh"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if not line.lstrip().startswith("#") and re.search(r"\|\s*grep\s+-[a-zA-Z]*q", line)
+    ]
+    assert not offenders, f"pipe into grep -q: {offenders}"
