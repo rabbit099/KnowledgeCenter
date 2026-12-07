@@ -189,6 +189,7 @@ Code works and is typed; tests pass; `make lint` and `make docs-check` pass; doc
 - Before touching more than one file or making a design choice, state a short plan and wait for approval if the plan deviates from this file.
 - Ask when a requirement is ambiguous. Do not silently expand scope.
 - Prefer boring, well-known solutions. No new dependency without a reason written in the ADR log.
+- Dependency cooldown (ADR-035): `exclude-newer` in `pyproject.toml` is the review date minus 14 days and moves only at the monthly dependency review; Docker tags and Dependabot updates are at least 14 days old. Exceptions only for security fixes, through `exclude-newer-package`, documented (comment, ADR-015, changelog) and removed at the next review.
 - At the end of each task report: what changed, how to test it manually, which docs were updated, open questions.
 
 ## 14. Open questions (mirror of `docs/en/decisions.md`)
