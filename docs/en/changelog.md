@@ -6,6 +6,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 
 ## [Unreleased]
 
+### Added
+- **Versions** (Phase 5 stage A, ADR-036): "Wgraj nową wersję" on the document page (owner with `documents.upload`, or `documents.edit_any`) with an optional note; the version history (number, date, who, file, processing, note) with "Pobierz" and "Opublikuj tę wersję" for the owner and holders of `documents.read_drafts`. A new version of a published document waits: readers keep seeing and finding the published version until the new one is published. Restoring an older version = publishing it again (no copy of the file). Readers see the number and publication date of the published version. "Moje dokumenty" marks published documents whose newer version waits for publication (owner and `documents.publish_any`).
+- **Title and description** editable on the document page (same people as new versions); the description is shown on the document page and not searched.
+- Audit: `document.publish_version` (`version_id`, `previous_version_id`), `document.metadata_change` (`fields`); `document.upload` of a new version and `document.download` carry `version_no`.
+- `search-check` reports index rows written before the last title or description edit ("title or description changed after indexing"); `reindex-search --missing` and the worker start re-index them.
+
+### Changed
+- The search index holds only the latest and the published version of each document; rows of older versions are removed (their text stays in ingestion, so publishing one again needs no new extraction). After the upgrade the worker start removes such rows if any exist; `search-check` lists them as "indexed but no longer extracted or an older version".
+- After a publication or a title change the worker re-indexes the document (actor `search.refresh_document` on the `ingestion` queue): search results show the new version or title a few seconds later.
+- Waiting OCR of a version that stops being the latest is stopped; `baza-wiedzy ocr --pending` skips versions that are neither the latest nor the published one.
+- `make perf` generates versions (about 20% of documents with 2–3) and measures the index clean-up.
+
+### Database
+- `documents_0007`: `doc_versions.note`, `doc_documents.metadata_changed_at` (nullable, expand only; 0.5.x runs on the new schema). Heads: `core_0003`, `documents_0007`, `ingestion_0002`, `search_0003`. No reindex needed.
+
 ## [0.5.1] - 2026-12-07
 
 Monthly dependency review 2026-12. No change in behaviour, configuration or data model.

@@ -20,6 +20,12 @@ How to upload documents, how to find them, what search can and cannot do, who se
 
 Uploading also works with JavaScript switched off (without dragging and without the checks before sending).
 
+**New version** ("Wgraj nową wersję" on the document page; the owner, or an administrator): choose the file and optionally write what changed (the note is seen only by people who see the version history). The document keeps its title, its address and its state. If it is published, readers keep seeing and finding the published version until you publish the new one: the page shows "Nowsza wersja (N) czeka na publikację" and "Moje dokumenty" shows "nowsza wersja czeka na publikację". An archived document gets no new versions (restore it first); a file identical to a version of the same document is refused; a file identical to another document waits for "Wgraj mimo to" / "Pomiń".
+
+**Versions** (table "Wersje", for the owner and administrators): every version with its number, date, who uploaded it, file, processing and note; "Pobierz" downloads that version; "Opublikuj tę wersję" makes it the version readers see. To go back to an older version, publish it again: nothing is copied, the numbers stay. Search shows the new version a few seconds after the publication.
+
+**Title and description** ("Edytuj tytuł i opis"): the same people as for new versions. The description is shown on the document page; search does not look into it. A new title is found by search a few seconds later.
+
 ### Searching
 
 The search field is on the start page and under "Szukaj". Type at least 2 and at most 200 characters and press Enter.
@@ -85,6 +91,8 @@ Under "Filtry i sortowanie": file type (PDF, Word, e-mail, text), language of th
 | Archived | its author and holders of `documents.edit_any` (Admin), only with "Pokaż zarchiwizowane"; never Readers |
 
 Search applies the same rules as the document pages: a document you cannot open never appears in results, also not in the number of results.
+
+Readers see only the published version of a document, with its number and publication date ("Wersja 2 (opublikowana …)"); the history, other versions and their notes are only for the owner and holders of `documents.read_drafts`.
 
 ### Privacy of your searches
 

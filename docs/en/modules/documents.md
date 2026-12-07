@@ -21,7 +21,8 @@ Requires no other module. Required by [ingestion](ingestion.md) and [search](sea
 ## Events
 
 - Publishes `document.version.uploaded` (`document_id`, `version_id`) after a new version is stored.
-- Publishes `document.published` (`document_id`, `version_id`) after a document is published (Phase 3, after the commit). No subscribers yet: search reads the visibility live from `documents`, so publishing, archiving and restoring need no reindex.
+- Publishes `document.published` (`document_id`, `version_id`) after a document or a chosen version is published (Phase 3; Phase 5 also for `publish_version`, after the commit). Search subscribes to re-index the document (ADR-036); visibility itself is still read live, so unpublishing, archiving and restoring need no reindex.
+- Publishes `document.metadata.changed` (`document_id`) after a title or description edit (Phase 5, after the commit). Search subscribes.
 - Subscribes to nothing.
 
 ## Public interface
@@ -30,6 +31,8 @@ Requires no other module. Required by [ingestion](ingestion.md) and [search](sea
 
 Phase 4 stage B: the OCR state of a version (`doc_versions.ocr_status`, `documents_0005`) and its transitions `request_ocr`, `claim_ocr` (fewest scanned pages first, `SKIP LOCKED`), `finish_ocr`, `fail_ocr`, `cancel_ocr`, `ocr_still_running`, `recover_ocr`, `ocr_candidates`, `set_ocr_pages`; `finish` takes the decision of the text pass (`ocr_status`, `ocr_pages`). `ocr_override` (`documents_0006`): set by `request_ocr(..., override=True)` (`baza-wiedzy ocr <ID> --ignore-page-limit`), cleared when the attempt ends. Upload of several files: `batches.py` (ADR-032; JSON in `/data/storage/.batches/`, removed after `UPLOAD_BATCH_HOURS` by the next upload and `storage-cleanup`); a possible duplicate waits for "Wgraj mimo to" / "Pomiń".
 
+Phase 5 stage A (ADR-036): `versions.py` (new versions, title and description, who sees the history), `can_edit(user, document)` (new version, title, description; also behind `can_reprocess`), `get_visible_version` also refuses versions outside the history for readers (only the published one), `indexable_version_ids()` (SQL: the latest and the published version of every document, evaluated in the statement that uses it), `indexable_versions(db)` (with `metadata_changed_at`, for `search-check`), `indexable_versions_of(db, document_id)`, and `IndexMetadata.indexable`. `ocr_candidates` returns only indexable versions.
+
 ## Extension points
 
 File storage: originals and derived files are accessed through a storage interface (local disk first), so another backend can be added without touching the callers.
@@ -37,3 +40,5 @@ File storage: originals and derived files are accessed through a storage interfa
 ## Status
 
 Phase 2, stage A: tables `doc_documents`, `doc_versions`, `doc_email_metadata` (`documents_0002`); storage on the `storage` volume; upload with type detection by content (ADR-021), size limit, sanitised file names and SHA-256; drafts with visibility in SQL; pages "Moje dokumenty" (`/documents`, permission `documents.upload` or `documents.read_drafts`), "Wgraj dokument" and the document page; duplicate warning; audit `document.upload`; command `baza-wiedzy storage-cleanup`. Stage B: processing status transitions and e-mail metadata for `ingestion`; the document page loads the extracted parts from `ingestion` when that module is enabled. Phase 3, stage A (ADR-025): lifecycle actions on the document page — Publikuj, Cofnij publikację, Archiwizuj, Przywróć (`lifecycle.py`, `POST /documents/<id>/lifecycle`, audited `document.publish|unpublish|archive|restore`), columns `published_at`, `published_by`, `archived_at` and the check "published needs a published version" (`documents_0004`), the owner sees own documents in every state, a status column in "Moje dokumenty", a warning when the content is not (fully) searchable; download of the original (`download.py`, `GET /documents/<id>/download`, audited `document.download`); `documents.publish_any` and `documents.edit_any` require `documents.read_drafts` in a role. User versions, categories, duplicate handling and preview come in Phase 5.
+
+Phase 5 stage A (ADR-036): "Wgraj nową wersję" (`POST /documents/<id>/versions`, one file and an optional note, `documents_0007`), the version history with "Pobierz" (`GET /documents/<id>/versions/<vid>/download`) and "Opublikuj tę wersję" (lifecycle action `publish_version`, or `publish` with a chosen version for a draft), restoring an older version by publishing it again, title and description (`POST /documents/<id>/metadata`), readers see the number and publication date of the published version, the marker "nowsza wersja czeka na publikację" in "Moje dokumenty". Categories, duplicate handling, hard delete and preview: next stages of Phase 5.

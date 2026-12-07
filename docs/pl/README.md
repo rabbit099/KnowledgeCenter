@@ -71,11 +71,11 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 - [x] Etykieta „tekst z OCR” w wynikach wyszukiwania i ranking × 0,9 dla tekstu z OCR; pomiary (`make perf-ocr`, fast kontra `tessdata_best`, `--deskew`); złote testy wyszukiwania na wadliwych skanach; `make relevance` czeka na OCR (etap C, ADR-034)
 
 ### Faza 5 — Cykl życia dokumentu
-- [ ] Wersje, publikacja wybranej wersji (szkic / opublikowany / zarchiwizowany: Faza 3)
+- [x] Wersje, publikacja wybranej wersji (szkic / opublikowany / zarchiwizowany: Faza 3)
 - [ ] Kategorie oraz filtr kategorii w wyszukiwaniu
 - [ ] Podgląd w przeglądarce (opcjonalnie; ADR-025: osobna domena albo staranna ocena CSP)
-- [ ] Edycja tytułu albo metadanych reindeksuje `srch_documents` wersji (zdarzenie albo wywołanie przez `search`)
-- [ ] Usuwanie wierszy indeksu wersji, które nie są ani najnowsze, ani opublikowane
+- [x] Edycja tytułu albo metadanych reindeksuje `srch_documents` wersji (zdarzenie albo wywołanie przez `search`)
+- [x] Usuwanie wierszy indeksu wersji, które nie są ani najnowsze, ani opublikowane
 - [ ] Obsługa duplikatów
 
 ### Faza 6 — Utrzymanie
@@ -98,5 +98,6 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 - [ ] Trafność wyszukiwania w tekście z OCR na własnych skanach właściciela (`make relevance … OCR=1`, lokalnie); ponowna decyzja o `tessdata_best` i progu obrotu, jeśli giną słowa (ADR-034)
 - [ ] Na serwerze po aktualizacji do 0.5.0: `baza-wiedzy ocr --pending [--max-pages 30]` dla skanów sprzed 0.5.0; sprawdzenie szybkości OCR na procesorze serwera (`docker compose logs ocr-worker`, `seconds=` na dokument)
 - [ ] Do oceny (backlog): poprawianie literówek w treści (słownik słów z `ts_stat` + trigramy); wersje z błędem przetwarzania znajdowane po tytule (słownik bez polskich znaków oceniony i odrzucony, ADR-028)
+- [ ] Spike (backlog): PDF z warstwą tekstu bez Ghostscriptu (przeszukiwalny PDF jako plik pochodny; ADR-031 zachowuje tylko tekst; Ghostscript, AGPL, wraca tylko decyzją właściciela)
 - [ ] Wyszukiwanie przy równoległości: mniej relacji na instrukcję albo PostgreSQL 18, jeśli potrzeba więcej niż ~10 wyszukiwań/s (ADR-028); ustawienia pamięci przed 100 000 dokumentów
 - [ ] Usunąć albo skrócić stare logi proxy sprzed 0.4.0, jeśli mogą zawierać tokeny CSRF (dziennik zmian 0.4.0, Security)

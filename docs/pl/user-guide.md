@@ -20,6 +20,12 @@ Jak wgrywać dokumenty, jak je znajdować, co wyszukiwanie potrafi, a czego nie,
 
 Wgrywanie działa także z wyłączonym JavaScriptem (bez przeciągania i bez sprawdzania przed wysłaniem).
 
+**Nowa wersja** („Wgraj nową wersję” na stronie dokumentu; właściciel albo administrator): wybierz plik i opcjonalnie wpisz, co się zmieniło (notatkę widzą tylko osoby z dostępem do historii wersji). Dokument zachowuje tytuł, adres i stan. Jeśli jest opublikowany, czytelnicy widzą i znajdują opublikowaną wersję, dopóki nie opublikujesz nowej: strona pokazuje „Nowsza wersja (N) czeka na publikację”, a „Moje dokumenty” – „nowsza wersja czeka na publikację”. Dokument zarchiwizowany nie dostaje nowych wersji (najpierw go przywróć); plik identyczny z wersją tego samego dokumentu jest odrzucany; plik identyczny z innym dokumentem czeka na „Wgraj mimo to” / „Pomiń”.
+
+**Wersje** (tabela „Wersje”, dla właściciela i administratorów): każda wersja z numerem, datą, osobą, która ją wgrała, plikiem, przetwarzaniem i notatką; „Pobierz” pobiera tę wersję; „Opublikuj tę wersję” sprawia, że czytelnicy widzą właśnie ją. Żeby wrócić do starszej wersji, opublikuj ją ponownie: nic nie jest kopiowane, numery zostają. Wyszukiwanie pokazuje nową wersję kilka sekund po publikacji.
+
+**Tytuł i opis** („Edytuj tytuł i opis”): te same osoby co przy nowych wersjach. Opis jest widoczny na stronie dokumentu; wyszukiwanie go nie przeszukuje. Nowy tytuł wyszukiwanie znajduje kilka sekund później.
+
 ### Wyszukiwanie
 
 Pole wyszukiwania jest na stronie głównej i pod „Szukaj”. Wpisz co najmniej 2 i najwyżej 200 znaków i naciśnij Enter.
@@ -85,6 +91,8 @@ Pod „Filtry i sortowanie”: typ pliku (PDF, Word, e-mail, tekst), język teks
 | Zarchiwizowany | jego autor i posiadacze `documents.edit_any` (Admin), tylko z „Pokaż zarchiwizowane”; nigdy Czytelnicy |
 
 Wyszukiwanie stosuje te same zasady co strony dokumentów: dokument, którego nie możesz otworzyć, nigdy nie pojawia się w wynikach, także w ich liczbie.
+
+Czytelnicy widzą tylko opublikowaną wersję dokumentu, z jej numerem i datą publikacji („Wersja 2 (opublikowana …)”); historia, inne wersje i ich notatki są tylko dla właściciela i osób z `documents.read_drafts`.
 
 ### Prywatność wyszukiwań
 

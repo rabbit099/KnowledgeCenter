@@ -35,6 +35,8 @@ Chunking keeps each tsvector under the 1 MB PostgreSQL limit: PDFs are split per
 
 The `search` module owns its index; the text is owned by `ingestion` (`ing_parts`, ADR-020), the metadata by `documents`. On the event `document.version.extracted` (identifiers only, delivered at least once through the ingestion outbox) `search` reads the parts with `ingestion.services.api.parts_of` and the metadata with `documents.services.api.index_metadata` and replaces all rows of that version in one transaction under an advisory lock, so repeating the event is harmless. Parts without text (a scanned page before OCR) are skipped. The worker start indexes every extracted version that has no rows (a new installation, a lost event). Rows are per version; which version is searched (the published one, or the latest of a draft) is decided by `documents.services.api.search_scope`, so publishing, unpublishing, archiving and restoring take effect at once without reindexing, and Phase 5 can add versions without rebuilding the index. After OCR (Phase 4) ingestion stores the parts again and writes the event again, and search replaces the rows.
 
+**Versions** (ADR-036): only the latest and the published version of each document are indexed (at most two per document). A draft is searched in its latest version, a published or archived document in its published version (`search_scope` picks it in SQL), so a new version that waits for publication is found only by people who see the history, never by readers. After a publication (also of an older version) or a title edit the worker re-indexes the document (`search.refresh_document`): an older version is indexed again from `ing_parts`, without a new extraction; rows of versions that are no longer indexable are removed. The removal decides in its own SQL statement, so it never removes the rows of a version published or uploaded meanwhile. The description of a document is not indexed.
+
 ## Query processing
 
 Input is the user's string (2–200 characters after collapsing spaces; always a bound parameter). For each configuration the query is built with `websearch_to_tsquery`, which understands:
@@ -189,12 +191,14 @@ The `tsv_*` columns are generated from `text_content` and `ident_terms`. Command
 
 | Command | When | Expected output |
 |---|---|---|
-| `search-check` | any time; after an upgrade; when a document is not found | `Extracted versions: N`, counts of `not indexed`, `different number of parts`, `indexed but no longer extracted` (identifiers only), then `Search index OK.` (exit 0) or a hint to reindex (exit 1) |
+| `search-check` | any time; after an upgrade; when a document is not found | `Extracted versions: N`, counts of `not indexed`, `different number of parts`, `indexed but no longer extracted or an older version`, `title or description changed after indexing` (identifiers only), then `Search index OK.` (exit 0) or a hint to reindex (exit 1) |
 | `reindex-search --missing` | `search-check` reported differences | `Indexed N version(s); removed M orphaned; took T s.` |
 | `reindex-search --all` | after changing a dictionary, stop-word list, configuration or the identifier rules | the same line; rewrites every row (which recomputes the generated columns), then `REINDEX` of both tables |
 | `reindex-search --document ID` / `--version ID` | one document | the same line |
 
 The worker start runs the `--missing` part by itself (log line `search: indexed N version(s) missing from the index`). Document the duration of `--all` for the current data size here after the first real run.
+
+After a title or description edit `search-check` lists the document under `title or description changed after indexing` until the worker has re-indexed it (seconds); if it stays there, the message was lost: `reindex-search --missing` (or a worker restart) fixes it. Rows of older versions (`indexed but no longer extracted or an older version`) are removed the same way.
 
 ## Golden tests
 

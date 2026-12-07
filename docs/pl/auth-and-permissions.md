@@ -100,11 +100,11 @@ Uprawnienia to stałe kody zdefiniowane w aplikacji. Role są zestawami uprawnie
 | Kod | Pozwala na |
 |---|---|
 | `documents.read` | Wyszukiwanie, podgląd i pobieranie opublikowanych dokumentów |
-| `documents.upload` | Wgrywanie dokumentów i nowych wersji (zaczynają jako szkice) |
+| `documents.upload` | Wgrywanie dokumentów (zaczynają jako szkice); nowe wersje, tytuł i opis własnych dokumentów |
 | `documents.publish` | Publikowanie i wycofywanie własnych dokumentów |
 | `documents.publish_any` | Publikowanie i wycofywanie dokumentów wgranych przez innych |
 | `documents.read_drafts` | Widzenie i wyszukiwanie wszystkich szkiców |
-| `documents.edit_any` | Edycję metadanych, archiwizację i przywracanie cudzych dokumentów |
+| `documents.edit_any` | Nowe wersje, tytuł i opis, archiwizację i przywracanie cudzych dokumentów |
 | `documents.delete` | Trwałe usuwanie dokumentów (wymóg RODO) |
 | `categories.manage` | Tworzenie, zmianę nazw i usuwanie kategorii |
 | `users.manage` | Zarządzanie użytkownikami, nadawanie ról, unieważnianie sesji |
@@ -188,6 +188,16 @@ Dokument widoczny, ale brak uprawnienia: 403 z komunikatem. Jeśli stan zmienił
 
 **Pobieranie** („Pobierz oryginał”, `/documents/<id>/download`): każdy, kto widzi dokument; opublikowana wersja dokumentów opublikowanych i zarchiwizowanych, najnowsza wersja szkiców. Odpowiedź ma zawsze `application/octet-stream` z `Content-Disposition: attachment` (przeglądarka zapisuje plik i nigdy nie wyświetla go w aplikacji), `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` i `Cache-Control: private, no-store`; bez pobierania częściowego (Range). Nazwa pliku to oczyszczona nazwa z wgrania (z rozszerzeniem wykrytego typu, jeśli było inne), wysyłana jako zamiennik ASCII (`Łódź` → `Lodz`) i jako dokładna nazwa w UTF-8. Podgląd w przeglądarce: Faza 5.
 
+**Wersje, tytuł i opis** (Faza 5, ADR-036):
+
+| Akcja | Własny dokument | Cudzy dokument |
+|---|---|---|
+| Wgraj nową wersję, Edytuj tytuł i opis | `documents.upload` | `documents.edit_any` |
+| Opublikuj tę wersję (także przywrócenie starszej wersji) | `documents.publish` | `documents.publish_any` |
+| Historia wersji, pobranie dowolnej wersji | właściciel | `documents.read_drafts` |
+
+Pozostali widzą tylko opublikowaną wersję (numer i datę publikacji); pobranie albo wyodrębniony tekst innej wersji dają im 404.
+
 ## Log audytowy
 
 Tabela `audit_log` tylko do dopisywania (wyzwalacz odrzuca `UPDATE`, `DELETE` i `TRUNCATE`; zob. [data-model.md](data-model.md)). Każdy wpis: czas (UTC), wykonawca (`actor_user_id` i `actor_label`: nazwa użytkownika w tamtej chwili, `cli` albo `anonymous`), akcja, obiekt (`entity_type`, `entity_id`), adres IP klienta i mały obiekt `details`. Wpisy powstają w tej samej transakcji co opisywana zmiana. `details` nigdy nie zawiera haseł, tokenów, wartości CSRF ani treści dokumentów: zapis takich kluczy jest odrzucany.
@@ -201,10 +211,10 @@ Akcje zapisywane od Fazy 1:
 | Role | `role.create`, `role.update` (`before`/`after`), `role.permissions_change` (`before`, `after`, `added`, `removed`), `role.delete` (`affected_users`) |
 | Mapowanie AD | `ad_map.create` (`verification`), `ad_map.delete` |
 | Audyt | `audit.export` (`filters`, `rows`, `truncated`) |
-| Dokumenty | `document.upload` (`version_id`, `sha256`, `size_bytes`, `kind`; bez nazwy pliku i treści), `document.reprocess` (`version_id`, `sha256`; wykonawca `cli` z wiersza poleceń), `document.ocr_request` (`version_id`, `pages`, `source`: `button`, `cli`, `cli_override` dla `--ignore-page-limit` albo `relevance` z `make relevance OCR=1` na stosie deweloperskim; automatyczne uruchomienie nie jest audytowane), `document.ocr_cancel` (`version_id`, `pages`), `document.publish`, `document.unpublish`, `document.archive`, `document.restore` (`version_id`, `from`, `to`), `document.download` (`version_id`; tylko po pozytywnym sprawdzeniu, odmowa nie jest zapisywana) |
+| Dokumenty | `document.upload` (`version_id`, `sha256`, `size_bytes`, `kind`, dla nowej wersji także `version_no`; bez nazwy pliku, notatki i treści), `document.reprocess` (`version_id`, `sha256`; wykonawca `cli` z wiersza poleceń), `document.ocr_request` (`version_id`, `pages`, `source`: `button`, `cli`, `cli_override` dla `--ignore-page-limit` albo `relevance` z `make relevance OCR=1` na stosie deweloperskim; automatyczne uruchomienie nie jest audytowane), `document.ocr_cancel` (`version_id`, `pages`), `document.publish`, `document.publish_version` (`version_id`, `previous_version_id`), `document.unpublish`, `document.archive`, `document.restore` (`version_id`, `from`, `to`), `document.metadata_change` (`fields`: `title`, `description`; never the values), `document.download` (`version_id`, `version_no`; tylko po pozytywnym sprawdzeniu, odmowa nie jest zapisywana) |
 | Wiersz poleceń | `cli.create_admin`, `cli.reset_password`, `cli.unlock_login` (wykonawca `cli`) |
 
-Reset hasła z wiersza poleceń: `user.password_reset_cli` (`username`, `revoked_sessions`). Wyszukiwania nie są audytowane, a wyszukiwane frazy nigdy nie są zapisywane (ADR-025). Kolejne akcje dokumentów (`delete`, zmiany wersji) dojdą w Fazie 5.
+Reset hasła z wiersza poleceń: `user.password_reset_cli` (`username`, `revoked_sessions`). Wyszukiwania nie są audytowane, a wyszukiwane frazy nigdy nie są zapisywane (ADR-025). Kolejne akcje dokumentów (`delete`, kategorie) dojdą w kolejnych etapach Fazy 5.
 
 **Przeglądarka** `/admin/audit` (uprawnienie `audit.view`, menu „Dziennik audytu”): od najnowszych, 50 na stronę, filtry: zakres dat (dni lokalne, Europe/Warsaw), wykonawca (zawiera), akcja (dokładna nazwa albo prefiks zakończony kropką, np. `role.`), obiekt (typ lub identyfikator, zawiera). `details` jest pokazywane jako escapowane pary klucz–wartość (klucze zagnieżdżone jako `before.name`, listy po przecinku), nigdy jako surowy JSON.
 

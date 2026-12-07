@@ -21,7 +21,8 @@ Nie wymaga żadnego innego modułu. Wymagany przez [ingestion](ingestion.md) i [
 ## Zdarzenia
 
 - Publikuje `document.version.uploaded` (`document_id`, `version_id`) po zapisaniu nowej wersji.
-- Publikuje `document.published` (`document_id`, `version_id`) po publikacji dokumentu (Faza 3, po zatwierdzeniu transakcji). Na razie bez subskrybentów: wyszukiwanie czyta widoczność na bieżąco z `documents`, więc publikacja, archiwizacja i przywrócenie nie wymagają reindeksu.
+- Publikuje `document.published` (`document_id`, `version_id`) po publikacji dokumentu albo wybranej wersji (Faza 3; Faza 5 także dla `publish_version`, po zatwierdzeniu transakcji). Wyszukiwanie subskrybuje, żeby ponownie zaindeksować dokument (ADR-036); samą widoczność nadal czyta na bieżąco, więc cofnięcie publikacji, archiwizacja i przywrócenie nie wymagają reindeksu.
+- Publikuje `document.metadata.changed` (`document_id`) po edycji tytułu albo opisu (Faza 5, po zatwierdzeniu transakcji). Wyszukiwanie subskrybuje.
 - Niczego nie subskrybuje.
 
 ## Interfejs publiczny
@@ -30,6 +31,8 @@ Nie wymaga żadnego innego modułu. Wymagany przez [ingestion](ingestion.md) i [
 
 Faza 4 etap B: stan OCR wersji (`doc_versions.ocr_status`, `documents_0005`) i jego przejścia `request_ocr`, `claim_ocr` (najmniej zeskanowanych stron najpierw, `SKIP LOCKED`), `finish_ocr`, `fail_ocr`, `cancel_ocr`, `ocr_still_running`, `recover_ocr`, `ocr_candidates`, `set_ocr_pages`; `finish` przyjmuje decyzję przebiegu tekstowego (`ocr_status`, `ocr_pages`). `ocr_override` (`documents_0006`): ustawiane przez `request_ocr(..., override=True)` (`baza-wiedzy ocr <ID> --ignore-page-limit`), czyszczone po zakończeniu próby. Wgrywanie kilku plików: `batches.py` (ADR-032; JSON w `/data/storage/.batches/`, usuwany po `UPLOAD_BATCH_HOURS` przy następnym wgrywaniu i przez `storage-cleanup`); możliwy duplikat czeka na „Wgraj mimo to” / „Pomiń”.
 
+Faza 5 etap A (ADR-036): `versions.py` (nowe wersje, tytuł i opis, kto widzi historię), `can_edit(user, document)` (nowa wersja, tytuł, opis; także za `can_reprocess`), `get_visible_version` odmawia czytelnikom wersji spoza historii (tylko opublikowana), `indexable_version_ids()` (SQL: najnowsza i opublikowana wersja każdego dokumentu, liczone w instrukcji, która go używa), `indexable_versions(db)` (z `metadata_changed_at`, dla `search-check`), `indexable_versions_of(db, document_id)` oraz `IndexMetadata.indexable`. `ocr_candidates` zwraca tylko wersje indeksowalne.
+
 ## Punkty rozszerzeń
 
 Magazyn plików: pliki oryginalne i pochodne są dostępne przez interfejs magazynu (najpierw dysk lokalny), więc można dodać inny backend bez zmian u wywołujących.
@@ -37,3 +40,5 @@ Magazyn plików: pliki oryginalne i pochodne są dostępne przez interfejs magaz
 ## Status
 
 Faza 2, etap A: tabele `doc_documents`, `doc_versions`, `doc_email_metadata` (`documents_0002`); magazyn plików na wolumenie `storage`; wgrywanie z rozpoznawaniem typu po zawartości (ADR-021), limitem rozmiaru, oczyszczonymi nazwami plików i SHA-256; szkice z widocznością w SQL; strony „Moje dokumenty” (`/documents`, uprawnienie `documents.upload` albo `documents.read_drafts`), „Wgraj dokument” i strona dokumentu; ostrzeżenie o duplikacie; audyt `document.upload`; polecenie `baza-wiedzy storage-cleanup`. Etap B: przejścia statusu przetwarzania i metadane maila dla `ingestion`; strona dokumentu wczytuje wyodrębnione części z `ingestion`, gdy ten moduł jest włączony. Faza 3, etap A (ADR-025): akcje cyklu życia na stronie dokumentu — Publikuj, Cofnij publikację, Archiwizuj, Przywróć (`lifecycle.py`, `POST /documents/<id>/lifecycle`, audyt `document.publish|unpublish|archive|restore`), kolumny `published_at`, `published_by`, `archived_at` i warunek „opublikowany wymaga opublikowanej wersji” (`documents_0004`), właściciel widzi swoje dokumenty we wszystkich stanach, kolumna stanu w „Moich dokumentach”, ostrzeżenie, gdy treści nie można (w pełni) wyszukać; pobieranie oryginału (`download.py`, `GET /documents/<id>/download`, audyt `document.download`); `documents.publish_any` i `documents.edit_any` wymagają w roli `documents.read_drafts`. Wersje użytkownika, kategorie, obsługa duplikatów i podgląd w Fazie 5.
+
+Faza 5 etap A (ADR-036): „Wgraj nową wersję” (`POST /documents/<id>/versions`, jeden plik i opcjonalna notatka, `documents_0007`), historia wersji z „Pobierz” (`GET /documents/<id>/versions/<vid>/download`) i „Opublikuj tę wersję” (akcja cyklu życia `publish_version` albo `publish` z wybraną wersją dla szkicu), przywrócenie starszej wersji przez jej ponowną publikację, tytuł i opis (`POST /documents/<id>/metadata`), czytelnicy widzą numer i datę publikacji opublikowanej wersji, znacznik „nowsza wersja czeka na publikację” w „Moich dokumentach”. Kategorie, obsługa duplikatów, trwałe usuwanie i podgląd: kolejne etapy Fazy 5.

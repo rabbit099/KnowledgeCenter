@@ -6,6 +6,21 @@ Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowan
 
 ## [Unreleased]
 
+### Added
+- **Wersje** (Faza 5 etap A, ADR-036): „Wgraj nową wersję” na stronie dokumentu (właściciel z `documents.upload` albo `documents.edit_any`) z opcjonalną notatką; historia wersji (numer, data, kto, plik, przetwarzanie, notatka) z „Pobierz” i „Opublikuj tę wersję” dla właściciela i osób z `documents.read_drafts`. Nowa wersja opublikowanego dokumentu czeka: czytelnicy widzą i znajdują opublikowaną wersję, dopóki nowa nie zostanie opublikowana. Przywrócenie starszej wersji = jej ponowna publikacja (bez kopii pliku). Czytelnicy widzą numer i datę publikacji opublikowanej wersji. „Moje dokumenty” oznaczają opublikowane dokumenty, których nowsza wersja czeka na publikację (właściciel i `documents.publish_any`).
+- **Tytuł i opis** edytowalne na stronie dokumentu (te same osoby co przy nowych wersjach); opis jest widoczny na stronie dokumentu i nie jest przeszukiwany.
+- Audyt: `document.publish_version` (`version_id`, `previous_version_id`), `document.metadata_change` (`fields`); `document.upload` nowej wersji i `document.download` mają `version_no`.
+- `search-check` zgłasza wiersze indeksu zapisane przed ostatnią edycją tytułu albo opisu („title or description changed after indexing”); `reindex-search --missing` i start workera indeksują je ponownie.
+
+### Changed
+- Indeks wyszukiwania zawiera tylko najnowszą i opublikowaną wersję każdego dokumentu; wiersze starszych wersji są usuwane (ich tekst zostaje w ingestion, więc ponowna publikacja nie wymaga nowej ekstrakcji). Po aktualizacji start workera usuwa takie wiersze, jeśli istnieją; `search-check` pokazuje je jako „indexed but no longer extracted or an older version”.
+- Po publikacji albo zmianie tytułu worker indeksuje dokument ponownie (aktor `search.refresh_document` w kolejce `ingestion`): wyniki wyszukiwania pokazują nową wersję albo tytuł kilka sekund później.
+- Czekający OCR wersji, która przestaje być najnowsza, jest zatrzymywany; `baza-wiedzy ocr --pending` pomija wersje, które nie są ani najnowsze, ani opublikowane.
+- `make perf` generuje wersje (około 20% dokumentów z 2–3) i mierzy sprzątanie indeksu.
+
+### Database
+- `documents_0007`: `doc_versions.note`, `doc_documents.metadata_changed_at` (dopuszczają NULL, tylko expand; 0.5.x działa na nowym schemacie). Głowy: `core_0003`, `documents_0007`, `ingestion_0002`, `search_0003`. Reindeksacja niepotrzebna.
+
 ## [0.5.1] - 2026-12-07
 
 Comiesięczny przegląd zależności 2026-12. Bez zmian w działaniu, konfiguracji i modelu danych.

@@ -100,11 +100,11 @@ Permissions are fixed codes defined in the application. Roles are sets of permis
 | Code | Allows |
 |---|---|
 | `documents.read` | Search, view and download published documents |
-| `documents.upload` | Upload documents and new versions (they start as drafts) |
+| `documents.upload` | Upload documents (they start as drafts); new versions, title and description of own documents |
 | `documents.publish` | Publish and unpublish own documents |
 | `documents.publish_any` | Publish and unpublish documents uploaded by others |
 | `documents.read_drafts` | See and find all drafts |
-| `documents.edit_any` | Edit metadata, archive and restore documents of others |
+| `documents.edit_any` | New versions, title and description, archive and restore documents of others |
 | `documents.delete` | Hard-delete documents (GDPR/RODO erasure) |
 | `categories.manage` | Create, rename, delete categories |
 | `users.manage` | Manage users, assign roles, revoke sessions |
@@ -188,6 +188,16 @@ Allowed but not permitted: 403 with a message. If the status changed after the p
 
 **Download** ("Pobierz oryginał", `/documents/<id>/download`): everyone who can see the document; the published version of published and archived documents, the latest of drafts. The response is always `application/octet-stream` with `Content-Disposition: attachment` (the browser saves the file and never shows it inside the application), `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` and `Cache-Control: private, no-store`; no partial downloads (Range). The file name is the sanitised name from the upload (with the extension of the detected type if it was different), sent as an ASCII fallback (`Łódź` → `Lodz`) and as the exact UTF-8 name. Preview in the browser: Phase 5.
 
+**Versions, title and description** (Phase 5, ADR-036):
+
+| Action | Own document | Other people's document |
+|---|---|---|
+| Wgraj nową wersję, Edytuj tytuł i opis | `documents.upload` | `documents.edit_any` |
+| Opublikuj tę wersję (also restoring an older version) | `documents.publish` | `documents.publish_any` |
+| Version history, download of any version | the owner | `documents.read_drafts` |
+
+Everyone else sees only the published version (number and publication date); another version's download or extracted text answers 404 for them.
+
 ## Audit log
 
 Append-only table `audit_log` (a trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`; see [data-model.md](data-model.md)). Each entry: time (UTC), actor (`actor_user_id` and `actor_label`: user name at that moment, `cli` or `anonymous`), action, object (`entity_type`, `entity_id`), client IP address and a small `details` object. Entries are written in the same transaction as the change they describe. `details` never contains passwords, tokens, CSRF values or document content: the writer refuses such keys.
@@ -201,10 +211,10 @@ Actions recorded since Phase 1:
 | Roles | `role.create`, `role.update` (`before`/`after`), `role.permissions_change` (`before`, `after`, `added`, `removed`), `role.delete` (`affected_users`) |
 | AD mapping | `ad_map.create` (`verification`), `ad_map.delete` |
 | Audit | `audit.export` (`filters`, `rows`, `truncated`) |
-| Documents | `document.upload` (`version_id`, `sha256`, `size_bytes`, `kind`; no file name, no content), `document.reprocess` (`version_id`, `sha256`; actor `cli` from the command line), `document.ocr_request` (`version_id`, `pages`, `source`: `button`, `cli`, `cli_override` for `--ignore-page-limit`, or `relevance` from `make relevance OCR=1` on a development stack; the automatic start is not audited), `document.ocr_cancel` (`version_id`, `pages`), `document.publish`, `document.unpublish`, `document.archive`, `document.restore` (`version_id`, `from`, `to`), `document.download` (`version_id`; only completed checks, a refused download is not recorded) |
+| Documents | `document.upload` (`version_id`, `sha256`, `size_bytes`, `kind`, for a new version also `version_no`; no file name, no note, no content), `document.reprocess` (`version_id`, `sha256`; actor `cli` from the command line), `document.ocr_request` (`version_id`, `pages`, `source`: `button`, `cli`, `cli_override` for `--ignore-page-limit`, or `relevance` from `make relevance OCR=1` on a development stack; the automatic start is not audited), `document.ocr_cancel` (`version_id`, `pages`), `document.publish`, `document.publish_version` (`version_id`, `previous_version_id`), `document.unpublish`, `document.archive`, `document.restore` (`version_id`, `from`, `to`), `document.metadata_change` (`fields`: `title`, `description`; never the values), `document.download` (`version_id`, `version_no`; only completed checks, a refused download is not recorded) |
 | Command line | `cli.create_admin`, `cli.reset_password`, `cli.unlock_login` (actor `cli`) |
 
-Password resets from the command line: `user.password_reset_cli` (`username`, `revoked_sessions`). Searches are not audited and search phrases are never stored (ADR-025). Further document actions (`delete`, version changes) are added with Phase 5.
+Password resets from the command line: `user.password_reset_cli` (`username`, `revoked_sessions`). Searches are not audited and search phrases are never stored (ADR-025). Further document actions (`delete`, categories) are added in the next stages of Phase 5.
 
 **Viewer** `/admin/audit` (permission `audit.view`, menu "Dziennik audytu"): newest first, 50 per page, filters by date range (local days, Europe/Warsaw), actor (contains), action (exact name, or a prefix ending with a dot such as `role.`), object (type or id, contains). `details` is shown as escaped key–value pairs (nested keys as `before.name`, lists comma-separated), never as raw JSON.
 

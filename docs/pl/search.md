@@ -35,6 +35,8 @@ Podział na kawałki utrzymuje każdy tsvector poniżej limitu 1 MB PostgreSQL: 
 
 Moduł `search` jest właścicielem swojego indeksu; tekst należy do `ingestion` (`ing_parts`, ADR-020), metadane do `documents`. Po zdarzeniu `document.version.extracted` (tylko identyfikatory, dostarczane co najmniej raz przez outbox ingestion) `search` czyta części przez `ingestion.services.api.parts_of` i metadane przez `documents.services.api.index_metadata` i zastępuje wszystkie wiersze tej wersji w jednej transakcji pod blokadą doradczą, więc powtórzenie zdarzenia jest nieszkodliwe. Części bez tekstu (zeskanowana strona przed OCR) są pomijane. Start workera indeksuje każdą wyodrębnioną wersję, która nie ma wierszy (nowa instalacja, utracone zdarzenie). Wiersze są per wersja; to, która wersja jest przeszukiwana (opublikowana albo najnowsza szkicu), decyduje `documents.services.api.search_scope`, więc publikacja, cofnięcie publikacji, archiwizacja i przywrócenie działają od razu bez reindeksu, a Faza 5 może dodać wersje bez przebudowy indeksu. Po OCR (Faza 4) ingestion zapisze części ponownie i ponownie zapisze zdarzenie, a search zastąpi wiersze.
 
+**Wersje** (ADR-036): indeksowana jest tylko najnowsza i opublikowana wersja każdego dokumentu (najwyżej dwie na dokument). Szkic jest przeszukiwany w najnowszej wersji, dokument opublikowany albo zarchiwizowany w opublikowanej (`search_scope` wybiera ją w SQL), więc nową wersję czekającą na publikację znajdują tylko osoby widzące historię, nigdy czytelnicy. Po publikacji (także starszej wersji) albo edycji tytułu worker indeksuje dokument ponownie (`search.refresh_document`): starsza wersja jest indeksowana ponownie z `ing_parts`, bez nowej ekstrakcji; wiersze wersji, które przestały być indeksowalne, są usuwane. Usuwanie decyduje we własnej instrukcji SQL, więc nigdy nie usuwa wierszy wersji opublikowanej albo wgranej w międzyczasie. Opis dokumentu nie jest indeksowany.
+
 ## Przetwarzanie zapytania
 
 Wejściem jest tekst użytkownika (2–200 znaków po zwinięciu spacji; zawsze parametr wiązany). Dla każdej konfiguracji zapytanie budowane jest przez `websearch_to_tsquery`, które rozumie:
@@ -189,12 +191,14 @@ Kolumny `tsv_*` są generowane z `text_content` i `ident_terms`. Polecenia (`doc
 
 | Polecenie | Kiedy | Oczekiwany wynik |
 |---|---|---|
-| `search-check` | w każdej chwili; po aktualizacji; gdy dokument nie jest znajdowany | `Extracted versions: N`, liczby `not indexed`, `different number of parts`, `indexed but no longer extracted` (tylko identyfikatory), potem `Search index OK.` (kod 0) albo podpowiedź reindeksu (kod 1) |
+| `search-check` | w każdej chwili; po aktualizacji; gdy dokument nie jest znajdowany | `Extracted versions: N`, liczby `not indexed`, `different number of parts`, `indexed but no longer extracted or an older version`, `title or description changed after indexing` (tylko identyfikatory), potem `Search index OK.` (kod 0) albo podpowiedź reindeksu (kod 1) |
 | `reindex-search --missing` | `search-check` zgłosił różnice | `Indexed N version(s); removed M orphaned; took T s.` |
 | `reindex-search --all` | po zmianie słownika, listy stop words, konfiguracji albo reguł identyfikatorów | ta sama linia; przepisuje każdy wiersz (co przelicza kolumny generowane), potem `REINDEX` obu tabel |
 | `reindex-search --document ID` / `--version ID` | jeden dokument | ta sama linia |
 
 Start workera sam wykonuje część `--missing` (linia logu `search: indexed N version(s) missing from the index`). Po pierwszym prawdziwym uruchomieniu zapisz tu czas `--all` dla bieżącej ilości danych.
+
+Po edycji tytułu albo opisu `search-check` pokazuje dokument w `title or description changed after indexing`, dopóki worker go nie zaindeksuje (sekundy); jeśli zostaje tam dłużej, komunikat zginął: naprawia to `reindex-search --missing` (albo restart workera). Wiersze starszych wersji (`indexed but no longer extracted or an older version`) są usuwane tak samo.
 
 ## Testy wzorcowe (golden)
 
