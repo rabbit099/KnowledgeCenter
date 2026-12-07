@@ -69,10 +69,14 @@ from baza_wiedzy.modules.documents.scope import (
     IndexMetadata,
     ScopeFilters,
     index_metadata,
+    indexable_version_ids,
+    indexable_versions,
+    indexable_versions_of,
     search_scope,
     visible_owners,
 )
 from baza_wiedzy.modules.documents.storage import LocalStorage
+from baza_wiedzy.modules.documents.versions import can_edit, version_allowed
 from baza_wiedzy.modules.documents.visibility import visibility_clause
 
 __all__ = [
@@ -103,6 +107,7 @@ __all__ = [
     "UnsupportedFile",
     "Version",
     "apply_subject_title",
+    "can_edit",
     "can_reprocess",
     "can_see_authors",
     "cancel_ocr",
@@ -118,6 +123,9 @@ __all__ = [
     "get_visible_version",
     "ids_with_status",
     "index_metadata",
+    "indexable_version_ids",
+    "indexable_versions",
+    "indexable_versions_of",
     "list_documents",
     "ocr_candidates",
     "ocr_still_running",
@@ -228,20 +236,21 @@ def visible_duplicates(
 def get_visible_version(
     db: Session, user: CurrentUser, version_id: uuid.UUID
 ) -> tuple[Document, Version] | None:
-    """A version together with its document, only if the user may see the document."""
+    """A version together with its document, only if the user may see the document and that
+    version (Phase 5: readers see only the published version, not the history)."""
     row = db.execute(
         select(Document, Version)
         .join(Version, Version.document_id == Document.id)
         .where(Version.id == version_id, visibility_clause(user))
     ).first()
-    return (row[0], row[1]) if row is not None else None
+    if row is None or not version_allowed(user, row[0], row[1]):
+        return None
+    return row[0], row[1]
 
 
 def can_reprocess(user: CurrentUser, document: Document) -> bool:
     """Owner with documents.upload for own documents; documents.edit_any for any document."""
-    if user.can("documents.edit_any"):
-        return True
-    return document.owner_id == user.id and user.can("documents.upload")
+    return can_edit(user, document)
 
 
 def email_metadata_of(db: Session, version_id: uuid.UUID) -> EmailMetadata | None:

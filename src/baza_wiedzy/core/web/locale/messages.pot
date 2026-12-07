@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-23 09:39+0100\n"
+"POT-Creation-Date: 2026-12-07 15:41+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -100,6 +100,10 @@ msgstr ""
 msgid "A new document is a draft: only you and administrators can see it."
 msgstr ""
 
+#, python-format
+msgid "A newer version (%(new)s) waits for publication; readers see version %(pub)s."
+msgstr ""
+
 msgid "A role with this name already exists."
 msgstr ""
 
@@ -119,6 +123,9 @@ msgid "Account"
 msgstr ""
 
 msgid "Action"
+msgstr ""
+
+msgid "Actions"
 msgstr ""
 
 msgid "Activate"
@@ -151,6 +158,9 @@ msgstr ""
 msgid "Allowed"
 msgstr ""
 
+msgid "An archived document gets no new versions. Restore it first."
+msgstr ""
+
 msgid "Apply"
 msgstr ""
 
@@ -175,6 +185,9 @@ msgstr ""
 msgid "Background worker"
 msgstr ""
 
+msgid "By"
+msgstr ""
+
 msgid "Cancel"
 msgstr ""
 
@@ -194,6 +207,12 @@ msgid "Checking system status..."
 msgstr ""
 
 msgid "Choose a file to upload."
+msgstr ""
+
+msgid "Choose one file for the new version."
+msgstr ""
+
+msgid "Choose the version to publish."
 msgstr ""
 
 msgid "Create"
@@ -244,6 +263,9 @@ msgstr ""
 msgid "Description"
 msgstr ""
 
+msgid "Description (optional)"
+msgstr ""
+
 msgid "Details"
 msgstr ""
 
@@ -251,6 +273,9 @@ msgid "Display name (optional)"
 msgstr ""
 
 msgid "Document search is not available for your account."
+msgstr ""
+
+msgid "Download"
 msgstr ""
 
 msgid "Download the original"
@@ -265,6 +290,9 @@ msgstr ""
 msgid "Edit metadata, archive and restore documents of others"
 msgstr ""
 
+msgid "Edit the title and description"
+msgstr ""
+
 msgid "English"
 msgstr ""
 
@@ -275,6 +303,10 @@ msgid "Extracted text"
 msgstr ""
 
 msgid "File"
+msgstr ""
+
+#, python-format
+msgid "File (PDF, DOCX, DOC, TXT, EML, MSG; up to %(mb)s MB)"
 msgstr ""
 
 msgid "File type"
@@ -461,7 +493,13 @@ msgstr ""
 msgid "Not uploaded: identical content already exists."
 msgstr ""
 
+msgid "Note"
+msgstr ""
+
 msgid "Notes"
+msgstr ""
+
+msgid "Nothing changed."
 msgstr ""
 
 msgid "Nothing changed: the OCR state has changed meanwhile."
@@ -595,10 +633,16 @@ msgstr ""
 msgid "Publish and unpublish own documents"
 msgstr ""
 
+msgid "Publish this version"
+msgstr ""
+
 msgid "Publisher"
 msgstr ""
 
 msgid "Reader"
+msgstr ""
+
+msgid "Readers keep seeing the published version until the new one is published."
 msgstr ""
 
 msgid ""
@@ -752,12 +796,19 @@ msgstr ""
 msgid "The account was deactivated and its sessions were revoked."
 msgstr ""
 
+msgid "The chosen version is published now."
+msgstr ""
+
 msgid "The content of the file does not match its extension, or the file is damaged."
 msgstr ""
 
 msgid ""
 "The content of this document cannot be found by search, or only partly: see the processing status"
 " below."
+msgstr ""
+
+#, python-format
+msgid "The description is too long (at most %(n)s characters)."
 msgstr ""
 
 msgid ""
@@ -823,6 +874,10 @@ msgstr ""
 msgid "The file is empty."
 msgstr ""
 
+#, python-format
+msgid "The file is identical to version %(no)s of this document."
+msgstr ""
+
 msgid "The file is larger than the allowed size."
 msgstr ""
 
@@ -845,6 +900,11 @@ msgid ""
 msgstr ""
 
 msgid "The group was not found in Active Directory."
+msgstr ""
+
+msgid ""
+"The new version was uploaded. Processing runs in the background; readers still see the published "
+"version until you publish the new one."
 msgstr ""
 
 #, python-format
@@ -877,6 +937,19 @@ msgid ""
 "file as UTF-8 and upload it again."
 msgstr ""
 
+msgid "The title and description were saved."
+msgstr ""
+
+#, python-format
+msgid "The title is too long (at most %(n)s characters)."
+msgstr ""
+
+msgid "The title must not be empty."
+msgstr ""
+
+msgid "The version does not exist."
+msgstr ""
+
 msgid "These users hold the role and will lose its permissions:"
 msgstr ""
 
@@ -902,6 +975,9 @@ msgid ""
 "This role is inconsistent: it was saved before the permission requirements existed. Holders do "
 "not get the missing permissions automatically. Add them or remove the permission that needs them,"
 " then save."
+msgstr ""
+
+msgid "This version is already published. Check the document and try again."
 msgstr ""
 
 msgid "Time"
@@ -947,6 +1023,9 @@ msgstr ""
 msgid "Upload"
 msgstr ""
 
+msgid "Upload a new version"
+msgstr ""
+
 msgid "Upload anyway"
 msgstr ""
 
@@ -957,6 +1036,9 @@ msgid "Upload documents and new versions (they start as drafts)"
 msgstr ""
 
 msgid "Upload result"
+msgstr ""
+
+msgid "Upload the new version"
 msgstr ""
 
 msgid "Uploaded"
@@ -982,10 +1064,16 @@ msgstr ""
 msgid "Version %(version)s"
 msgstr ""
 
+msgid "Versions"
+msgstr ""
+
 msgid "View the audit log"
 msgstr ""
 
 msgid "Warning: every member of this group will become an administrator with all permissions."
+msgstr ""
+
+msgid "What changed (optional, seen by people who see the version history)"
 msgstr ""
 
 msgid "Word (DOC, DOCX)"
@@ -1060,6 +1148,9 @@ msgstr ""
 msgid "language unknown"
 msgstr ""
 
+msgid "latest"
+msgstr ""
+
 msgid "local"
 msgstr ""
 
@@ -1070,6 +1161,9 @@ msgid "my documents"
 msgstr ""
 
 msgid "needs OCR"
+msgstr ""
+
+msgid "newer version waits for publication"
 msgstr ""
 
 msgid "no"
@@ -1098,6 +1192,14 @@ msgid "processing"
 msgstr ""
 
 msgid "published"
+msgstr ""
+
+#, python-format
+msgid "published %(when)s"
+msgstr ""
+
+#, python-format
+msgid "published: version %(no)s"
 msgstr ""
 
 msgid "ready"
@@ -1135,6 +1237,10 @@ msgid "text from OCR"
 msgstr ""
 
 msgid "uploaded"
+msgstr ""
+
+#, python-format
+msgid "version %(no)s"
 msgstr ""
 
 msgid "waiting"

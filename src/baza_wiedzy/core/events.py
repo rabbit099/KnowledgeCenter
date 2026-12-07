@@ -27,8 +27,15 @@ DOCUMENT_VERSION_UPLOADED = "document.version.uploaded"
 # document.version.extracted: ingestion stored the parts of a version (outbox, at least once);
 # search (Phase 3) reads them through ingestion.services.api and indexes them.
 DOCUMENT_VERSION_EXTRACTED = "document.version.extracted"
-# document.published: a version of a document became visible to readers.
+# document.published: a version of a document became visible to readers (first publication,
+# or "Opublikuj wersję N" on a published document: a newer version, or an older one restored).
+# search makes sure the published version is in its index (Phase 5, ADR-036).
 DOCUMENT_PUBLISHED = "document.published"
+# document.metadata.changed: the title or the description of a document was edited; search
+# re-reads the metadata of the indexed versions. Published by the web application after the
+# commit; if it is lost, search-check and the worker start find the stale rows
+# (doc_documents.metadata_changed_at newer than srch_documents.indexed_at).
+DOCUMENT_METADATA_CHANGED = "document.metadata.changed"
 
 
 class VersionUploadedPayload(TypedDict):
@@ -39,6 +46,10 @@ class VersionUploadedPayload(TypedDict):
 class DocumentPublishedPayload(TypedDict):
     document_id: str
     version_id: str
+
+
+class MetadataChangedPayload(TypedDict):
+    document_id: str
 
 
 class VersionExtractedPayload(TypedDict):

@@ -237,6 +237,12 @@ def cases(app: FastAPI) -> dict[str, Callable[[], Case]]:
         "/documents/{document_id}/lifecycle": lambda: Case(
             f"/documents/{doc_id}", f"/documents/{doc_id}/lifecycle"
         ),
+        "/documents/{document_id}/versions": lambda: Case(
+            f"/documents/{doc_id}", f"/documents/{doc_id}/versions"
+        ),
+        "/documents/{document_id}/metadata": lambda: Case(
+            f"/documents/{doc_id}", f"/documents/{doc_id}/metadata"
+        ),
     }
 
 
@@ -265,6 +271,8 @@ ROUTES = [
     "/ingestion/versions/{version_id}/ocr",
     "/ingestion/versions/{version_id}/ocr/cancel",
     "/documents/{document_id}/lifecycle",
+    "/documents/{document_id}/versions",
+    "/documents/{document_id}/metadata",
     "/logout",
 ]
 
@@ -283,6 +291,8 @@ def test_form_submits_with_the_token_it_renders(
         "/ingestion/versions/{version_id}/ocr",
         "/ingestion/versions/{version_id}/ocr/cancel",
         "/documents/{document_id}/lifecycle",
+        "/documents/{document_id}/versions",
+        "/documents/{document_id}/metadata",
     ):
         c = login(app, app.state.publisher)
     else:

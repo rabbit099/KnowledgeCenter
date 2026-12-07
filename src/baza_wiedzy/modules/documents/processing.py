@@ -302,12 +302,16 @@ def recover_ocr(db: Session, *, stale_before: datetime) -> tuple[list[uuid.UUID]
 def ocr_candidates(db: Session, *, limit: int = 10_000) -> list[tuple[uuid.UUID, int | None]]:
     """Versions with scanned pages whose OCR was never run or waits for a decision ("none",
     "on_hold"), oldest first, with their number of scanned pages (None: not counted yet,
-    versions processed before Phase 4 stage B)."""
+    versions processed before Phase 4 stage B). Only the latest or the published version of a
+    document (Phase 5): an older version is never searched, so its OCR would be wasted."""
+    from baza_wiedzy.modules.documents.scope import indexable_version_ids
+
     rows = db.execute(
         select(Version.id, Version.ocr_pages)
         .where(
             Version.processing_status == NEEDS_OCR,
             Version.ocr_status.in_((OCR_NONE, OCR_ON_HOLD)),
+            Version.id.in_(indexable_version_ids()),
         )
         .order_by(Version.uploaded_at)
         .limit(limit)

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: baza-wiedzy 0.0.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-23 09:39+0100\n"
+"POT-Creation-Date: 2026-12-07 15:41+0100\n"
 "PO-Revision-Date: 2026-11-12 11:27+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pl\n"
@@ -116,6 +116,10 @@ msgstr "Plik o identycznej treści już istnieje w:"
 msgid "A new document is a draft: only you and administrators can see it."
 msgstr "Nowy dokument jest szkicem: widzisz go tylko ty i administratorzy."
 
+#, python-format
+msgid "A newer version (%(new)s) waits for publication; readers see version %(pub)s."
+msgstr "Nowsza wersja (%(new)s) czeka na publikację; czytelnicy widzą wersję %(pub)s."
+
 msgid "A role with this name already exists."
 msgstr "Rola o tej nazwie już istnieje."
 
@@ -136,6 +140,9 @@ msgstr "Konto"
 
 msgid "Action"
 msgstr "Akcja"
+
+msgid "Actions"
+msgstr "Działania"
 
 msgid "Activate"
 msgstr "Aktywuj"
@@ -169,6 +176,9 @@ msgstr "Wszystkie usługi działają."
 msgid "Allowed"
 msgstr "Dozwolone"
 
+msgid "An archived document gets no new versions. Restore it first."
+msgstr "Dokument zarchiwizowany nie dostaje nowych wersji. Najpierw go przywróć."
+
 msgid "Apply"
 msgstr "Zastosuj"
 
@@ -193,6 +203,9 @@ msgstr "Wróć na stronę główną"
 msgid "Background worker"
 msgstr "Przetwarzanie w tle"
 
+msgid "By"
+msgstr "Kto"
+
 msgid "Cancel"
 msgstr "Anuluj"
 
@@ -213,6 +226,12 @@ msgstr "Sprawdzanie stanu systemu…"
 
 msgid "Choose a file to upload."
 msgstr "Wybierz plik do wgrania."
+
+msgid "Choose one file for the new version."
+msgstr "Wybierz jeden plik dla nowej wersji."
+
+msgid "Choose the version to publish."
+msgstr "Wybierz wersję do opublikowania."
 
 msgid "Create"
 msgstr "Utwórz"
@@ -262,6 +281,9 @@ msgstr "Usunięto."
 msgid "Description"
 msgstr "Opis"
 
+msgid "Description (optional)"
+msgstr "Opis (opcjonalny)"
+
 msgid "Details"
 msgstr "Szczegóły"
 
@@ -270,6 +292,9 @@ msgstr "Nazwa wyświetlana (opcjonalnie)"
 
 msgid "Document search is not available for your account."
 msgstr "Wyszukiwanie dokumentów nie jest dostępne dla Twojego konta."
+
+msgid "Download"
+msgstr "Pobierz"
 
 msgid "Download the original"
 msgstr "Pobierz oryginał"
@@ -283,6 +308,9 @@ msgstr "E-mail (EML, MSG)"
 msgid "Edit metadata, archive and restore documents of others"
 msgstr "Edycja metadanych, archiwizacja i przywracanie dokumentów innych osób"
 
+msgid "Edit the title and description"
+msgstr "Edytuj tytuł i opis"
+
 msgid "English"
 msgstr "angielski"
 
@@ -294,6 +322,10 @@ msgstr "Wyodrębniony tekst"
 
 msgid "File"
 msgstr "Plik"
+
+#, python-format
+msgid "File (PDF, DOCX, DOC, TXT, EML, MSG; up to %(mb)s MB)"
+msgstr "Plik (PDF, DOCX, DOC, TXT, EML, MSG; do %(mb)s MB)"
 
 msgid "File type"
 msgstr "Typ pliku"
@@ -488,8 +520,14 @@ msgstr "To nie jest poprawny DN grupy. Przykład: CN=BazaWiedzy-Readers,OU=Group
 msgid "Not uploaded: identical content already exists."
 msgstr "Nie wgrano: identyczna treść już istnieje."
 
+msgid "Note"
+msgstr "Notatka"
+
 msgid "Notes"
 msgstr "Uwagi"
+
+msgid "Nothing changed."
+msgstr "Nic się nie zmieniło."
 
 msgid "Nothing changed: the OCR state has changed meanwhile."
 msgstr "Nic nie zmieniono: stan OCR zmienił się w międzyczasie."
@@ -627,11 +665,17 @@ msgstr "Publikowanie i wycofywanie dokumentów wgranych przez innych"
 msgid "Publish and unpublish own documents"
 msgstr "Publikowanie i wycofywanie własnych dokumentów"
 
+msgid "Publish this version"
+msgstr "Opublikuj tę wersję"
+
 msgid "Publisher"
 msgstr "Publikujący"
 
 msgid "Reader"
 msgstr "Czytelnik"
+
+msgid "Readers keep seeing the published version until the new one is published."
+msgstr "Czytelnicy widzą opublikowaną wersję, dopóki nowa nie zostanie opublikowana."
 
 msgid ""
 "Recognised automatically from scanned pages: words and especially numbers (tax numbers, account "
@@ -793,6 +837,9 @@ msgstr "Konto zostało aktywowane."
 msgid "The account was deactivated and its sessions were revoked."
 msgstr "Konto zostało dezaktywowane, a jego sesje unieważnione."
 
+msgid "The chosen version is published now."
+msgstr "Wybrana wersja jest teraz opublikowana."
+
 msgid "The content of the file does not match its extension, or the file is damaged."
 msgstr "Zawartość pliku nie pasuje do jego rozszerzenia albo plik jest uszkodzony."
 
@@ -802,6 +849,10 @@ msgid ""
 msgstr ""
 "Treści tego dokumentu nie można wyszukać albo tylko częściowo: zobacz status przetwarzania "
 "poniżej."
+
+#, python-format
+msgid "The description is too long (at most %(n)s characters)."
+msgstr "Opis jest za długi (najwyżej %(n)s znaków)."
 
 msgid ""
 "The document contains no text. It can be downloaded; search finds it only by its title, file name"
@@ -877,6 +928,10 @@ msgstr "Plik jest uszkodzony lub ma nieoczekiwaną budowę i nie da się go odcz
 msgid "The file is empty."
 msgstr "Plik jest pusty."
 
+#, python-format
+msgid "The file is identical to version %(no)s of this document."
+msgstr "Plik jest identyczny z wersją %(no)s tego dokumentu."
+
 msgid "The file is larger than the allowed size."
 msgstr "Plik jest większy niż dozwolony rozmiar."
 
@@ -902,6 +957,13 @@ msgstr ""
 
 msgid "The group was not found in Active Directory."
 msgstr "Nie znaleziono tej grupy w Active Directory."
+
+msgid ""
+"The new version was uploaded. Processing runs in the background; readers still see the published "
+"version until you publish the new one."
+msgstr ""
+"Nowa wersja została wgrana. Przetwarzanie trwa w tle; czytelnicy widzą opublikowaną wersję, "
+"dopóki nie opublikujesz nowej."
 
 #, python-format
 msgid "The permission %(code)s also requires %(required)s."
@@ -939,6 +1001,19 @@ msgstr ""
 "Nie rozpoznano kodowania tekstu (obsługiwane: UTF-8, Windows-1250, ISO-8859-2). Zapisz plik w "
 "UTF-8 i wgraj go ponownie."
 
+msgid "The title and description were saved."
+msgstr "Tytuł i opis zostały zapisane."
+
+#, python-format
+msgid "The title is too long (at most %(n)s characters)."
+msgstr "Tytuł jest za długi (najwyżej %(n)s znaków)."
+
+msgid "The title must not be empty."
+msgstr "Tytuł nie może być pusty."
+
+msgid "The version does not exist."
+msgstr "Ta wersja nie istnieje."
+
 msgid "These users hold the role and will lose its permissions:"
 msgstr "Ci użytkownicy mają tę rolę i stracą jej uprawnienia:"
 
@@ -968,6 +1043,9 @@ msgstr ""
 "Ta rola jest niespójna: zapisano ją, zanim wprowadzono wymagania uprawnień. Jej posiadacze nie "
 "dostają brakujących uprawnień automatycznie. Dodaj je albo usuń uprawnienie, które ich wymaga, i "
 "zapisz."
+
+msgid "This version is already published. Check the document and try again."
+msgstr "Ta wersja jest już opublikowana. Sprawdź dokument i spróbuj ponownie."
 
 msgid "Time"
 msgstr "Czas"
@@ -1014,6 +1092,9 @@ msgstr "Cofnij publikację"
 msgid "Upload"
 msgstr "Wgraj"
 
+msgid "Upload a new version"
+msgstr "Wgraj nową wersję"
+
 msgid "Upload anyway"
 msgstr "Wgraj mimo to"
 
@@ -1025,6 +1106,9 @@ msgstr "Wgrywanie dokumentów i nowych wersji (zaczynają jako szkice)"
 
 msgid "Upload result"
 msgstr "Wynik wgrywania"
+
+msgid "Upload the new version"
+msgstr "Wgraj nową wersję"
 
 msgid "Uploaded"
 msgstr "Wgrano"
@@ -1049,11 +1133,17 @@ msgstr "Wersja"
 msgid "Version %(version)s"
 msgstr "Wersja %(version)s"
 
+msgid "Versions"
+msgstr "Wersje"
+
 msgid "View the audit log"
 msgstr "Przeglądanie dziennika audytu"
 
 msgid "Warning: every member of this group will become an administrator with all permissions."
 msgstr "Uwaga: każdy członek tej grupy zostanie administratorem ze wszystkimi uprawnieniami."
+
+msgid "What changed (optional, seen by people who see the version history)"
+msgstr "Co się zmieniło (opcjonalnie, widzą to osoby z dostępem do historii wersji)"
 
 msgid "Word (DOC, DOCX)"
 msgstr "Word (DOC, DOCX)"
@@ -1129,6 +1219,9 @@ msgstr "niespójna"
 msgid "language unknown"
 msgstr "język nieznany"
 
+msgid "latest"
+msgstr "najnowsza"
+
 msgid "local"
 msgstr "lokalne"
 
@@ -1140,6 +1233,9 @@ msgstr "moje dokumenty"
 
 msgid "needs OCR"
 msgstr "wymaga OCR"
+
+msgid "newer version waits for publication"
+msgstr "nowsza wersja czeka na publikację"
 
 msgid "no"
 msgstr "nie"
@@ -1169,6 +1265,14 @@ msgstr "przetwarzanie"
 
 msgid "published"
 msgstr "opublikowany"
+
+#, python-format
+msgid "published %(when)s"
+msgstr "opublikowana %(when)s"
+
+#, python-format
+msgid "published: version %(no)s"
+msgstr "opublikowana: wersja %(no)s"
 
 msgid "ready"
 msgstr "gotowe"
@@ -1206,6 +1310,10 @@ msgstr "tekst z OCR"
 
 msgid "uploaded"
 msgstr "wgrano"
+
+#, python-format
+msgid "version %(no)s"
+msgstr "wersja %(no)s"
 
 msgid "waiting"
 msgstr "oczekuje"

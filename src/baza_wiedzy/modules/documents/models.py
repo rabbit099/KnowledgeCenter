@@ -3,7 +3,10 @@
 Lifecycle (Phase 3, documents_0004; lifecycle.py): draft -> published -> archived, with
 "unpublish" (published -> draft) and "restore" (archived -> draft). published_version_id is the
 version readers see; it is set while the document is published and kept while it is archived.
-Versions of a document beyond the first come in Phase 5.
+Versions (Phase 5 stage A, ADR-036, documents_0007): a document has versions 1..n; latest_version_id
+is the newest upload, published_version_id the one readers see. A new version of a published
+document waits until someone publishes it ("Opublikuj wersję N"); publishing an older version
+restores it without copying the file.
 """
 
 from __future__ import annotations
@@ -93,6 +96,8 @@ class Document(Base):
         ForeignKey("users.id", ondelete="RESTRICT")
     )
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Title or description edited (documents_0007): search re-reads the metadata after this.
+    metadata_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
 
@@ -162,6 +167,7 @@ class Version(Base):
     ocr_override: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
+    note: Mapped[str | None] = mapped_column(Text)  # "what changed", typed with the version
 
 
 class EmailMetadata(Base):

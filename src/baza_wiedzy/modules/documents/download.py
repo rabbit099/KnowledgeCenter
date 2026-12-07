@@ -2,7 +2,9 @@
 
 Who: everyone who can see the document (visibility_clause); the file is the current version
 (`Document.current_version_id`: the published one for published and archived documents, the
-latest for drafts). Every download is audited as document.download with identifiers only.
+latest for drafts). Any other version of the history only for the owner and holders of
+documents.read_drafts (Phase 5, ADR-036). Every download is audited as document.download with
+identifiers only.
 
 How the response is made safe:
 - always `application/octet-stream` and `Content-Disposition: attachment`: the browser saves the
@@ -34,6 +36,7 @@ from baza_wiedzy.core.permissions.service import CurrentUser
 from baza_wiedzy.modules.documents.filenames import FALLBACK, sanitize
 from baza_wiedzy.modules.documents.models import Document, Version
 from baza_wiedzy.modules.documents.storage import LocalStorage
+from baza_wiedzy.modules.documents.versions import version_allowed
 from baza_wiedzy.modules.documents.visibility import visibility_clause
 
 log = logging.getLogger(__name__)
@@ -101,17 +104,22 @@ def prepare(
     *,
     storage_dir: str | Path,
     ip: str | None,
+    version_id: uuid.UUID | None = None,
 ) -> Download | None:
     """None when the document is not visible (or has no version). Audits the download in the
-    caller's transaction; the caller commits before streaming the file."""
+    caller's transaction; the caller commits before streaming the file. `version_id`: a version
+    from the history (Phase 5), only for people who see the history (versions.version_allowed);
+    without it the current version."""
     document = db.scalar(
         select(Document).where(Document.id == document_id, visibility_clause(user))
     )
     if document is None:
         return None
-    version_id = document.current_version_id()
-    version = db.get(Version, version_id) if version_id is not None else None
-    if version is None:
+    wanted = version_id if version_id is not None else document.current_version_id()
+    version = db.get(Version, wanted) if wanted is not None else None
+    if version is None or version.document_id != document.id:
+        return None
+    if not version_allowed(user, document, version):
         return None
     path = LocalStorage(storage_dir).original_path(version.storage_key)
     if not path.is_file():
@@ -124,7 +132,7 @@ def prepare(
         entity_type="document",
         entity_id=document.id,
         ip=ip,
-        details={"version_id": str(version.id)},
+        details={"version_id": str(version.id), "version_no": version.version_no},
     )
     log.info("document downloaded: document=%s version=%s", document.id, version.id)
     headers = dict(HEADERS)

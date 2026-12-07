@@ -91,3 +91,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .badge-ocr-failed { background: #f9dedc; color: var(--fail); margin-left: 0.3rem; }
 .badge-ocr-on_hold, .badge-ocr-none { background: #fff1cc; color: #5c4400; margin-left: 0.3rem; }
 .badge-ocr-skipped { background: #e3e3e3; color: #3d3d3d; margin-left: 0.3rem; }
+.pre-line { white-space: pre-line; }
+.edit-box { margin: 1rem 0; }
+.edit-box summary { cursor: pointer; font-weight: 600; }
+.badge-waiting { background: #fff1cc; color: #6b4b00; }
