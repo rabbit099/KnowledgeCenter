@@ -21,7 +21,7 @@ services:
       retries: 30
 
   redis-test:
-    image: redis:8.10.2-alpine
+    image: redis:8.10.3-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no", "--requirepass", "test"]
     tmpfs:
       - /data

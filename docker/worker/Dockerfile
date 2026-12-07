@@ -1,5 +1,5 @@
 # Background worker image (Dramatiq): parsing, OCR, DOC conversion. Build context: repository root.
-FROM ghcr.io/astral-sh/uv:0.13.8-python3.12-trixie-slim AS builder
+FROM ghcr.io/astral-sh/uv:0.13.9-python3.12-trixie-slim AS builder
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
     UV_PROJECT_ENVIRONMENT=/opt/venv
 WORKDIR /build
@@ -29,7 +29,7 @@ RUN groupadd --system --gid 10001 app \
 # Tesseract) plus uv; the project and its dev dependencies are installed by the test command
 # into a volume. Never released: the release and smoke builds use the default (last) stage.
 FROM base AS test
-COPY --from=ghcr.io/astral-sh/uv:0.13.8-python3.12-trixie-slim /usr/local/bin/uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.9-python3.12-trixie-slim /usr/local/bin/uv /usr/local/bin/uv
 ENV UV_PYTHON_DOWNLOADS=never
 
 # Released image (default target: the last stage).
