@@ -1,10 +1,26 @@
 # Dziennik zmian
 
-> Dotyczy: v0.5.0 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
 
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowanie: [SemVer](https://semver.org/lang/pl/).
 
 ## [Unreleased]
+
+## [0.5.1] - 2026-12-07
+
+Comiesięczny przegląd zależności 2026-12. Bez zmian w działaniu, konfiguracji i modelu danych.
+
+### Bezpieczeństwo
+- `filelock` 4.2.4 → 4.3.0 (aktualizacja bezpieczeństwa Dependabota; 19 advisories opublikowanych 2026-12-04, głównie niskie, jedno umiarkowane, wszystkie poprawione w 4.3.0). **Tylko środowisko deweloperskie**: trafia przez `pre-commit` → `virtualenv` / `python-discovery` (grupa dev); obrazy uruchamiają `uv sync --no-dev` i nie zawierają `filelock` (sprawdzone w zbudowanych obrazach `app` i `worker`). Pull request Dependabota nie dawał się rozwiązać, bo `exclude-newer` (2026-10-29) było starsze od poprawki (2026-11-22).
+- `extract-msg` 0.57.1 → 0.58.2 (tylko worker) zawiera poprawki jego advisories GHSA-6p33-92hw-4v86 i GHSA-cxpg-prmv-g4pp (zewnętrzne zasoby w HTML przygotowywanym do zapisu); ta aplikacja tylko czyta `htmlBody` i sama zamienia go na tekst, więc luka nie była osiągalna, ale poprawkę bierzemy.
+
+### Zmieniono
+- **Okres karencji zależności 14 dni** (ADR-035): `exclude-newer` przesunięte na 2026-11-23 (data przeglądu minus 14 dni) i przesuwane tylko przy przeglądzie miesięcznym; tagi Dockera bierzemy, gdy mają co najmniej 14 dni; wyjątki tylko dla poprawek bezpieczeństwa i zawsze opisane. Wyjątek dla `soupsieve` usunięty (zwykła data daje 4.1.3, nadal >= 4.0.0); wyjątek dla `opentelemetry-api` zostaje do następnego przeglądu, choć nie jest już potrzebny.
+- Zależności Pythona (`uv lock --upgrade`), m.in.: `fastapi` 0.162.0 → 0.165.0 (nowe limity body i formularza są opcjonalne, nieużywane), `sqlalchemy` 2.1.6 → 2.1.9, `psycopg` 3.3.6 → 3.3.9, `pydantic` 2.14.1 → 2.14.4, `python-multipart` 0.0.32 → 0.0.34, `ocrmypdf` 17.13.0 → 17.14.2, `pikepdf` 10.17.0 → 10.18.2, `pypdfium2` 5.14.0 → 5.15.2, `extract-msg` 0.57.1 → 0.58.2. `defusedxml` nie jest już instalowany (fpdf2 2.9.0 z niego zrezygnował). Pełna lista w commicie `chore(deps): monthly review 2026-12`.
+- Obrazy: baza proxy `caddy` 2.11.7 → 2.11.9; etap budowania `ghcr.io/astral-sh/uv` 0.13.8 → 0.13.9 (Dependabot proponował 0.13.13 z 2026-12-04, za nowy na okres karencji); `redis` 8.10.2 → 8.10.3; `clamav` 1.5.3 → 1.5.4 (profil opcjonalny); workflow wydania `docker/login-action` 4.7.0 → 4.8.0. Obraz workera zbudowany od zera: Tesseract bez zmian (5.5.0, modele `pol`, `eng`, `osd` 4.1.0), libqpdf w pikepdf bez zmian (12.4.2); **LibreOffice 25.2.3 → 26.8.3** (wydanie poprawkowe Debiana 13.7 → 13.8, przychodzi z każdą przebudową obrazu; testy konwersji DOC i limit przestrzeni adresowej 1 GB przechodzą). OCR zmierzony dwukrotnie przed i po na syntetycznych skanach (`make perf-ocr PAGES=50`, 2 CPU / 2 GB): trafność słów bez zmian (98,0% w każdej kategorii), szczyt pamięci bez zmian (około 470 MB); dokument 50-stronicowy 82,0 / 74,4 → 77,5 / 70,5 strony na minutę, p95 dla 1–5 stron 4,4 / 4,3 → 4,7 / 4,8 s: około 5% wolniej, mniej niż 10% rozrzutu między dwoma przebiegami tej samej wersji.
+
+### Uwagi do aktualizacji
+- Tylko nowe obrazy: `APP_VERSION=0.5.1` w `.env`, `docker-compose.yml` z wydania (nowe odwołania `redis` i `clamav`), `docker compose pull`, `docker compose up -d`; `/ready` pokazuje pięć sprawdzeń `ok`. **Bez migracji** (głowy bez zmian), bez reindeksacji, bez nowych zmiennych.
 
 ## [0.5.0] - 2026-12-07
 

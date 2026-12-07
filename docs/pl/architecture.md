@@ -1,6 +1,6 @@
 # Architektura
 
-> Dotyczy: v0.5.0 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
 
 ## Przegląd
 

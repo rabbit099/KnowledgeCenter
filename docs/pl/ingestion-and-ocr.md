@@ -1,6 +1,6 @@
 # Przetwarzanie dokumentów i OCR
 
-> Dotyczy: v0.5.0 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
 
 Jak wgrany plik staje się przeszukiwalnym tekstem. Walidacja uploadu i zapis plików należą do modułu `documents`; opisane tu przetwarzanie należy do modułu `ingestion` (zobacz [modules/ingestion.md](modules/ingestion.md)).
 
@@ -206,7 +206,7 @@ Każda próba działa we własnym katalogu tymczasowym w `/data/storage/.work`, 
 
 pdfium (PDF) i LibreOffice (DOC) to kod natywny, który na złośliwym lub uszkodzonym pliku może się wywrócić, zawiesić albo zajmować pamięć bez końca. Działają w procesie potomnym (`ingestion/sandbox.py`), nigdy w procesie workera:
 - własna sesja i grupa procesów; po przekroczeniu czasu cała grupa dostaje SIGKILL (razem z procesami pomocniczymi LibreOffice), a grupa jest zabijana także po normalnym zakończeniu;
-- limit przestrzeni adresowej (`RLIMIT_AS`) i brak zrzutów pamięci; sprawdzone: LibreOffice 25.2 konwertuje normalnie przy 1 GB, proces potomny pdfium kończy się czysto (`MemoryError` → „Przetworzenie pliku wymaga więcej pamięci…”);
+- limit przestrzeni adresowej (`RLIMIT_AS`) i brak zrzutów pamięci; sprawdzone: LibreOffice 25.2 i 26.8 konwertują normalnie przy 1 GB, proces potomny pdfium kończy się czysto (`MemoryError` → „Przetworzenie pliku wymaga więcej pamięci…”);
 - minimalne środowisko (bez zmiennych proxy i bazy), `HOME` i `TMPDIR` w katalogu próby, świeży profil LibreOffice (`-env:UserInstallation`) dla każdej konwersji, wynik tylko w plikach w tym katalogu (stdout i stderr idą do plików, nigdy do logu);
 - jedna konwersja LibreOffice naraz na kontener workera (blokada pliku w `/data/storage/.work`); drugi proces workera czeka do `LIBREOFFICE_TIMEOUT_SECONDS`, potem ponawia później;
 - brak sieci: worker należy tylko do wewnętrznej sieci Dockera `backend` (ADR-024, sprawdza to `make smoke`);

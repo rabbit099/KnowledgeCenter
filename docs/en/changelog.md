@@ -1,10 +1,26 @@
 # Changelog
 
-> Applies to: v0.5.0 · Last reviewed: 2026-12-07
+> Applies to: v0.5.1 · Last reviewed: 2026-12-07
 
 Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.5.1] - 2026-12-07
+
+Monthly dependency review 2026-12. No change in behaviour, configuration or data model.
+
+### Security
+- `filelock` 4.2.4 → 4.3.0 (Dependabot security update; 19 advisories published 2026-12-04, mostly low, one medium, all fixed in 4.3.0). **Development only**: it comes in through `pre-commit` → `virtualenv` / `python-discovery` (dev group); the images run `uv sync --no-dev` and contain no `filelock` (checked in the built `app` and `worker` images). The Dependabot pull request could not resolve because `exclude-newer` (2026-10-29) was older than the fix (2026-11-22).
+- `extract-msg` 0.57.1 → 0.58.2 (worker only) brings the fixes of its advisories GHSA-6p33-92hw-4v86 and GHSA-cxpg-prmv-g4pp (external resources in the HTML it prepares for saving); this application only reads `htmlBody` and converts it to text itself, so it was not reachable, but the fix is taken.
+
+### Changed
+- **Dependency cooldown of 14 days** (ADR-035): `exclude-newer` moved to 2026-11-23 (review date minus 14 days) and moved only at the monthly review; Docker tags are taken only when at least 14 days old; exceptions only for security fixes, documented. The `soupsieve` exception is removed (the regular date gives 4.1.3, still >= 4.0.0); the `opentelemetry-api` exception stays until the next review although it is no longer needed.
+- Python dependencies (`uv lock --upgrade`), among others: `fastapi` 0.162.0 → 0.165.0 (new body and form limits are opt-in, not used), `sqlalchemy` 2.1.6 → 2.1.9, `psycopg` 3.3.6 → 3.3.9, `pydantic` 2.14.1 → 2.14.4, `python-multipart` 0.0.32 → 0.0.34, `ocrmypdf` 17.13.0 → 17.14.2, `pikepdf` 10.17.0 → 10.18.2, `pypdfium2` 5.14.0 → 5.15.2, `extract-msg` 0.57.1 → 0.58.2. `defusedxml` is no longer installed (fpdf2 2.9.0 dropped it). The full list is in the commit `chore(deps): monthly review 2026-12`.
+- Images: proxy base `caddy` 2.11.7 → 2.11.9; build stage `ghcr.io/astral-sh/uv` 0.13.8 → 0.13.9 (Dependabot proposed 0.13.13 of 2026-12-04, too new for the cooldown); `redis` 8.10.2 → 8.10.3; `clamav` 1.5.3 → 1.5.4 (optional profile); release workflow `docker/login-action` 4.7.0 → 4.8.0. Worker image built fresh: Tesseract unchanged (5.5.0, models `pol`, `eng`, `osd` 4.1.0), libqpdf in pikepdf unchanged (12.4.2); **LibreOffice 25.2.3 → 26.8.3** (Debian 13.7 → 13.8 point release, comes with any rebuild of the image; DOC conversion tests and the 1 GB address-space limit pass with it). OCR measured twice before and after on the synthetic scans (`make perf-ocr PAGES=50`, 2 CPU / 2 GB): word recall unchanged (98.0 % in every category), peak memory unchanged (about 470 MB); a 50-page document 82.0 / 74.4 → 77.5 / 70.5 pages per minute, p95 for 1–5 pages 4.4 / 4.3 → 4.7 / 4.8 s: about 5 % slower, less than the 10 % spread between two runs of the same version.
+
+### Upgrade notes
+- Only new images: `APP_VERSION=0.5.1` in `.env`, take the release's `docker-compose.yml` (new `redis` and `clamav` references), `docker compose pull`, `docker compose up -d`; `/ready` shows five checks `ok`. **No migrations** (heads unchanged), no reindex, no new variables.
 
 ## [0.5.0] - 2026-12-07
 
