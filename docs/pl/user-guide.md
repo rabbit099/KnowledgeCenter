@@ -1,6 +1,6 @@
 # Przewodnik użytkownika — wgrywanie i wyszukiwanie
 
-> Dotyczy: v0.5.0 · Ostatnia aktualizacja: 2026-11-27
+> Dotyczy: v0.5.0 · Ostatnia aktualizacja: 2026-12-07
 
 Jak wgrywać dokumenty, jak je znajdować, co wyszukiwanie potrafi, a czego nie, kto widzi co i co uruchamia administrator. Szczegóły techniczne (indeksy, ranking, pomiary): [search.md](search.md).
 

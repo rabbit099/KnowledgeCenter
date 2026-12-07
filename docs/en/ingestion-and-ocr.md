@@ -1,6 +1,6 @@
 # Ingestion and OCR
 
-> Applies to: v0.5.0 · Last reviewed: 2026-11-27
+> Applies to: v0.5.0 · Last reviewed: 2026-12-07
 
 How an uploaded file becomes searchable text. Upload validation and storage belong to the `documents` module; the processing described here belongs to the `ingestion` module (see [modules/ingestion.md](modules/ingestion.md)).
 

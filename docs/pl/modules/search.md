@@ -1,6 +1,6 @@
 # Moduł: search
 
-> Dotyczy: v0.5.0 · Ostatnia aktualizacja: 2026-11-27
+> Dotyczy: v0.5.0 · Ostatnia aktualizacja: 2026-12-07
 
 ## Zakres
 

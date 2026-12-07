@@ -1,12 +1,12 @@
 # Changelog
 
-> Applies to: v0.5.0 · Last reviewed: 2026-11-27
+> Applies to: v0.5.0 · Last reviewed: 2026-12-07
 
 Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-11-27
+## [0.5.0] - 2026-12-07
 
 Phase 4: OCR of scanned PDFs and upload of several files. Recommended server: 4 vCPU, 8 GB of memory.
 

@@ -1,12 +1,12 @@
 # Dziennik zmian
 
-> Dotyczy: v0.5.0 · Ostatnia aktualizacja: 2026-11-27
+> Dotyczy: v0.5.0 · Ostatnia aktualizacja: 2026-12-07
 
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowanie: [SemVer](https://semver.org/lang/pl/).
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-11-27
+## [0.5.0] - 2026-12-07
 
 Faza 4: OCR zeskanowanych PDF-ów i wgrywanie wielu plików. Zalecany serwer: 4 vCPU, 8 GB pamięci.
 

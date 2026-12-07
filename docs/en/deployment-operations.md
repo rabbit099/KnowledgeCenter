@@ -1,6 +1,6 @@
 # Deployment and operations
 
-> Applies to: v0.5.0 · Last reviewed: 2026-11-27
+> Applies to: v0.5.0 · Last reviewed: 2026-12-07
 
 Everything an operator needs: installing, configuring, updating, rolling back, backing up, restoring, monitoring.
 
