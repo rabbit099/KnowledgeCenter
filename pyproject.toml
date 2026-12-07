@@ -1,6 +1,6 @@
 [project]
 name = "baza-wiedzy"
-version = "0.5.0"
+version = "0.5.1"
 description = "Internal company knowledge base with full-text search"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -48,15 +48,14 @@ dev = [
 ]
 
 [tool.uv]
-# Supply-chain hygiene: resolve only releases published before this date (at least two weeks
-# old when set). Move it forward deliberately when upgrading dependencies (ADR-015).
-exclude-newer = "2026-10-29T00:00:00Z"
-# Security exceptions (ADR-015): one package unblocked past exclude-newer, removed at the next
-# monthly review. opentelemetry-api 1.45.2 (2026-10-29 17:29 UTC) fixes the traceparent DoS
-# (Dependabot alert #1); it is pulled in by fastapi. soupsieve 4.0.1 (2026-11-04 16:36 UTC)
-# fixes GHSA-mmhr-3c5m-f64f (Dependabot alert #2); it is pulled in by beautifulsoup4 <-
-# extract-msg (worker only). Both are removed at the monthly review in December 2026.
-exclude-newer-package = { opentelemetry-api = "2026-10-30T00:00:00Z", soupsieve = "2026-11-05T00:00:00Z" }
+# Supply-chain hygiene, dependency cooldown (ADR-035): resolve only releases published at least
+# 14 days before the review. Reviewed monthly: move exclude-newer to (review date - 14 days), run
+# `uv lock --upgrade`, record the changes in the changelog. Exceptions only through
+# exclude-newer-package, each documented here and in ADR-015 and removed at the next review.
+exclude-newer = "2026-11-23T00:00:00Z"
+# Security exception (ADR-015): opentelemetry-api 1.45.2 (2026-10-29 17:29 UTC) fixes the
+# traceparent DoS (Dependabot alert #1); it is pulled in by fastapi.
+exclude-newer-package = { opentelemetry-api = "2026-10-30T00:00:00Z" }
 
 [build-system]
 requires = ["hatchling"]

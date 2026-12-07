@@ -1,6 +1,6 @@
 # Deployment and operations
 
-> Applies to: v0.5.0 · Last reviewed: 2026-12-07
+> Applies to: v0.5.1 · Last reviewed: 2026-12-07
 
 Everything an operator needs: installing, configuring, updating, rolling back, backing up, restoring, monitoring.
 
@@ -162,8 +162,8 @@ The script takes the image list from `docker-compose.yml` (with the `antivirus` 
 | worker | `ghcr.io/<owner>/baza-wiedzy-worker:X.Y.Z` |
 | db | `ghcr.io/<owner>/baza-wiedzy-db:X.Y.Z` |
 | proxy | `ghcr.io/<owner>/baza-wiedzy-proxy:X.Y.Z` |
-| redis | `redis:8.10.2-alpine@sha256:9f8d2d789b9a1d1e3f283f979aa9cbf393373806472e1ccd460e2f9c869b833b` |
-| clamav (optional profile) | `clamav/clamav:1.5.3@sha256:d06c1d6a451d616e1dd79b42f44c8c8c291bba9cf4e75ebc4d0e43c1c6dd87bb` |
+| redis | `redis:8.10.3-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3` |
+| clamav (optional profile) | `clamav/clamav:1.5.4@sha256:7054e3f34308c384ea43cd786ea17abf899bd44af40af9f1b099853d7a5c214e` |
 
 Output: `baza-wiedzy-images-X.Y.Z.tar` (about 0.7 GB), `.tar.sha256` and `baza-wiedzy-images-X.Y.Z.txt` (each reference with its image ID). Copy the three files and the release's `docker-compose.yml`, `.env.example` and `scripts/` to the server, then:
 

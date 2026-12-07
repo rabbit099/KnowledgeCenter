@@ -1,6 +1,6 @@
 # Ingestion and OCR
 
-> Applies to: v0.5.0 · Last reviewed: 2026-12-07
+> Applies to: v0.5.1 · Last reviewed: 2026-12-07
 
 How an uploaded file becomes searchable text. Upload validation and storage belong to the `documents` module; the processing described here belongs to the `ingestion` module (see [modules/ingestion.md](modules/ingestion.md)).
 
@@ -206,7 +206,7 @@ Each attempt runs in its own temporary directory under `/data/storage/.work`, re
 
 pdfium (PDF) and LibreOffice (DOC) are native code that may crash, hang or allocate without bound on a malicious or broken file. They run in a child process (`ingestion/sandbox.py`), never inside the worker process:
 - own session and process group; on timeout the whole group gets SIGKILL (LibreOffice's helper processes included), and the group is killed after a normal end as well;
-- address-space limit (`RLIMIT_AS`) and no core dumps; tested: LibreOffice 25.2 converts normally with 1 GB, pdfium's child fails cleanly (`MemoryError` → "Przetworzenie pliku wymaga więcej pamięci…");
+- address-space limit (`RLIMIT_AS`) and no core dumps; tested: LibreOffice 25.2 and 26.8 convert normally with 1 GB, pdfium's child fails cleanly (`MemoryError` → "Przetworzenie pliku wymaga więcej pamięci…");
 - a minimal environment (no proxy or database variables), `HOME` and `TMPDIR` inside the attempt's directory, a fresh LibreOffice profile (`-env:UserInstallation`) per conversion, output only to files in that directory (stdout and stderr go to files, never to the log);
 - one LibreOffice conversion at a time per worker container (a file lock in `/data/storage/.work`); a second worker process waits up to `LIBREOFFICE_TIMEOUT_SECONDS`, then retries later;
 - no network: the worker joins only the internal Docker network `backend` (ADR-024, checked by `make smoke`);

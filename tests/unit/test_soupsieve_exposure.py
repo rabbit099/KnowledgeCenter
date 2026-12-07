@@ -9,7 +9,9 @@ writes down the assessment and fails as soon as it stops being true:
 3. the dependencies of the web application image (no extra) contain neither bs4 nor soupsieve
    (computed from uv.lock: the app Dockerfile runs `uv sync --frozen --no-dev` without
    `--extra worker`; `make smoke` checks the built image as well).
-Even so, soupsieve is kept on a fixed version (>= 4.0.0) via exclude-newer-package.
+Even so, the locked soupsieve must stay >= 4.0.0 (checked below). Since the dependency review of
+2026-12 the regular cooldown (exclude-newer, ADR-035) admits a fixed release, so the earlier
+exclude-newer-package exception was removed; this test keeps the floor if the lock ever moves back.
 """
 
 from __future__ import annotations

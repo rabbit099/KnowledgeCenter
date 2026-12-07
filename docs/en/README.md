@@ -1,6 +1,6 @@
 # Baza Wiedzy — Documentation (English)
 
-> Applies to: v0.5.0 · Last reviewed: 2026-12-07
+> Applies to: v0.5.1 · Last reviewed: 2026-12-07
 
 Baza Wiedzy ("Knowledge Base", working name) is an internal web application. People upload documents (PDF, DOCX, DOC, TXT, EML, MSG); the system reads their text (OCR for scans) and finds documents containing a typed phrase. It runs in Docker on a Linux server.
 
@@ -92,7 +92,7 @@ Tick items when they are finished and documented.
 - [ ] On the server: the audit log and login limits see the real client addresses, not the Docker gateway (check in [auth-and-permissions.md](auth-and-permissions.md#authentication), client address)
 - [ ] Separate database roles (schema owner for migrations vs application role without ownership rights) and `REVOKE UPDATE, DELETE, TRUNCATE` on `audit_log`
 - [ ] Remove the `exclude-newer-package` exception for `opentelemetry-api` at the monthly dependency review once `exclude-newer` is past 2026-10-30 (ADR-015)
-- [ ] Remove the `exclude-newer-package` exception for `soupsieve` at the monthly dependency review in December 2026, once `exclude-newer` is past 2026-11-05 (ADR-015, Dependabot alert #2)
+- [x] Remove the `exclude-newer-package` exception for `soupsieve` at the monthly dependency review in December 2026, once `exclude-newer` is past 2026-11-05 (ADR-015, Dependabot alert #2)
 - [ ] On the server: the worker has no internet access (`make smoke` network check, or the command in deployment-operations.md, Security notes)
 - [ ] Search relevance with the owner's real (non-confidential) documents and typical queries (locally, never committed)
 - [ ] Search relevance in OCR text with the owner's own scans (`make relevance … OCR=1`, locally); decide again on `tessdata_best` and the rotation threshold if words are missed (ADR-034)
