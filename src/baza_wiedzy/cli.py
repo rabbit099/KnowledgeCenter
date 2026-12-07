@@ -516,7 +516,7 @@ def _reindex_search(args: argparse.Namespace) -> int:
                 targets = [*result.missing, *indexer.indexed_counts(db), *result.different]
                 targets = [v for v in dict.fromkeys(targets) if v not in result.orphaned]
             elif args.missing:
-                targets = [*result.missing, *result.different]
+                targets = [*result.missing, *result.different, *result.stale]
             for raw in args.version or []:
                 targets.append(uuid.UUID(raw))
             for raw in args.document or []:
@@ -555,7 +555,8 @@ def _search_check(_: argparse.Namespace) -> int:
     for label, ids in (
         ("not indexed", result.missing),
         ("different number of parts", result.different),
-        ("indexed but no longer extracted", result.orphaned),
+        ("indexed but no longer extracted or an older version", result.orphaned),
+        ("title or description changed after indexing", result.stale),
     ):
         print(f"  {label}: {len(ids)}")
         for version_id in ids[:20]:
