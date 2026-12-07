@@ -137,6 +137,8 @@ class Corpus:
     chars: int = 0
     drafts: int = 0
     emails: int = 0
+    versions: int = 0  # all versions (Phase 5: about 20% of documents have 2 or 3)
+    waiting: int = 0  # published documents whose newer version waits for publication
     samples: dict[str, str] = field(default_factory=dict)  # existing values for the queries
 
 
@@ -160,7 +162,7 @@ def generate(conn: psycopg.Connection[Any], n: int, seed: int = 20261118) -> Cor
             corpus.users[f"owner{i}"] = uid
     owners = list(corpus.users.values())
     start = datetime(2019, 1, 1, tzinfo=UTC)
-    docs_buf, vers_buf, parts_buf, res_buf, mail_buf = (io.StringIO() for _ in range(5))
+    docs_buf, vers_buf, parts_buf, res_buf, mail_buf, pick_buf = (io.StringIO() for _ in range(6))
 
     def row(buf: io.StringIO, *values: object) -> None:
         def fmt(v: object) -> str:
@@ -172,7 +174,7 @@ def generate(conn: psycopg.Connection[Any], n: int, seed: int = 20261118) -> Cor
         buf.write("\t".join(fmt(v) for v in values) + "\n")
 
     for i in range(n):
-        doc_id, ver_id = uuid.uuid4(), uuid.uuid4()
+        doc_id = uuid.uuid4()
         english = rng.random() < 0.2
         vocab = en if english else pl
         is_mail = rng.random() < 0.15
@@ -186,68 +188,83 @@ def generate(conn: psycopg.Connection[Any], n: int, seed: int = 20261118) -> Cor
         title_words = " ".join(vocab.sample(rng.randint(2, 5))).capitalize()
         title = f"{title_words} {number}" if rng.random() < 0.3 else title_words
         row(docs_buf, doc_id, title, "user", owner, "draft", status, None, None, when, when)
-        row(
-            vers_buf,
-            ver_id,
-            doc_id,
-            1,
-            kind,
-            f"{title_words[:40]}-{i}.{kind}",
-            1000 + i,
-            f"{i:064x}",
-            uuid.uuid4().hex,
-            owner,
-            when,
-            "done",
-            1,
-            when,
-            1 if kind != "pdf" else n_parts,
-        )
-        doc_chars = 0
-        for seq in range(1, n_parts + 1):
-            body = " ".join(sentence(vocab, rng) for _ in range(rng.randint(4, 14)))
-            if rng.random() < 0.15:
-                tax = nip(rng)
-                body += f" Faktura nr {number}, NIP {tax}."
-                corpus.samples.setdefault("number", number)
-                corpus.samples.setdefault("nip", tax.replace("-", ""))
-            if rng.random() < 0.05:
-                phone = f"{rng.randint(500, 899)} {rng.randint(100, 999)} {rng.randint(100, 999)}"
-                body += f" Kontakt: tel. +48 {phone}."
-                corpus.samples.setdefault("phone", phone)
-            if rng.random() < 0.03:
-                host = f"10.20.{rng.randint(0, 255)}.{rng.randint(1, 254)}"
-                body += f" Serwer EX-PVE{rng.randint(0, 40)} pod adresem {host}."
-            page = seq if kind == "pdf" else None
-            origin = json.dumps([{"type": "page", "no": seq}] if page else [])
+        # Phase 5 (ADR-036): about 20% of documents have 2 or 3 versions, each with its own
+        # text; of the published ones about a third still show an older version (a newer one
+        # waits for publication), the rest the latest.
+        n_versions = rng.choice((2, 2, 3)) if rng.random() < 0.2 else 1
+        version_ids = [uuid.uuid4() for _ in range(n_versions)]
+        published_id: uuid.UUID | None = None
+        if status == "published":
+            waiting = n_versions > 1 and rng.random() < 1 / 3
+            published_id = version_ids[-2] if waiting else version_ids[-1]
+            corpus.waiting += waiting
+        row(pick_buf, doc_id, version_ids[-1], published_id, status)
+        for version_no, ver_id in enumerate(version_ids, start=1):
+            corpus.versions += 1
             row(
-                parts_buf,
+                vers_buf,
                 ver_id,
-                seq,
-                "page" if page else "body",
-                origin,
-                page,
-                1,
-                "en" if english else "pl",
-                body,
-                len(body),
-            )
-            corpus.parts += 1
-            corpus.chars += len(body)
-            doc_chars += len(body)
-        row(res_buf, ver_id, n_parts, doc_chars)
-        if is_mail:
-            corpus.emails += 1
-            row(
-                mail_buf,
-                ver_id,
-                title,
-                f"Nadawca {i % 300} <nadawca{i % 300}@example.com>",
-                f"biuro@example.com, osoba{i % 97}@example.com",
-                None,
+                doc_id,
+                version_no,
+                kind,
+                f"{title_words[:40]}-{i}.{kind}",
+                1000 + i,
+                f"{i:060x}{version_no:04x}",
+                uuid.uuid4().hex,
+                owner,
                 when,
-                f"<m{i}@example.com>",
+                "done",
+                1,
+                when,
+                1 if kind != "pdf" else n_parts,
             )
+            doc_chars = 0
+            for seq in range(1, n_parts + 1):
+                body = " ".join(sentence(vocab, rng) for _ in range(rng.randint(4, 14)))
+                if rng.random() < 0.15:
+                    tax = nip(rng)
+                    body += f" Faktura nr {number}, NIP {tax}."
+                    corpus.samples.setdefault("number", number)
+                    corpus.samples.setdefault("nip", tax.replace("-", ""))
+                if rng.random() < 0.05:
+                    phone = (
+                        f"{rng.randint(500, 899)} {rng.randint(100, 999)} {rng.randint(100, 999)}"
+                    )
+                    body += f" Kontakt: tel. +48 {phone}."
+                    corpus.samples.setdefault("phone", phone)
+                if rng.random() < 0.03:
+                    host = f"10.20.{rng.randint(0, 255)}.{rng.randint(1, 254)}"
+                    body += f" Serwer EX-PVE{rng.randint(0, 40)} pod adresem {host}."
+                page = seq if kind == "pdf" else None
+                origin = json.dumps([{"type": "page", "no": seq}] if page else [])
+                row(
+                    parts_buf,
+                    ver_id,
+                    seq,
+                    "page" if page else "body",
+                    origin,
+                    page,
+                    1,
+                    "en" if english else "pl",
+                    body,
+                    len(body),
+                )
+                corpus.parts += 1
+                corpus.chars += len(body)
+                doc_chars += len(body)
+            row(res_buf, ver_id, n_parts, doc_chars)
+            if is_mail:
+                corpus.emails += version_no == 1
+                row(
+                    mail_buf,
+                    ver_id,
+                    title,
+                    f"Nadawca {i % 300} <nadawca{i % 300}@example.com>",
+                    f"biuro@example.com, osoba{i % 97}@example.com",
+                    None,
+                    when,
+                    f"<m{i}@example.com>",
+                )
     corpus.documents = n
     with conn.cursor() as cur:
         copies = (
@@ -278,13 +295,19 @@ def generate(conn: psycopg.Connection[Any], n: int, seed: int = 20261118) -> Cor
         for target, buf in copies:
             with cur.copy(f"COPY {target} FROM STDIN") as copy:
                 copy.write(buf.getvalue())
+        # Rows arrive as drafts (a published document must name its version); the latest and
+        # the published version and the target status are applied here.
         cur.execute(
-            # Rows arrive as drafts (a published document must name its version); the target
-            # status travels in `description` and is applied here.
-            "UPDATE doc_documents d SET latest_version_id = v.id, status = d.description, "
-            "published_version_id = CASE WHEN d.description = 'published' THEN v.id END, "
-            "published_at = CASE WHEN d.description = 'published' THEN d.created_at END, "
-            "description = NULL FROM doc_versions v WHERE v.document_id = d.id"
+            "CREATE TEMP TABLE perf_pick (document_id uuid, latest uuid, published uuid, "
+            "status text)"
+        )
+        with cur.copy("COPY perf_pick FROM STDIN") as copy:
+            copy.write(pick_buf.getvalue())
+        cur.execute(
+            "UPDATE doc_documents d SET latest_version_id = p.latest, status = p.status, "
+            "published_version_id = p.published, "
+            "published_at = CASE WHEN p.status = 'published' THEN d.created_at END, "
+            "description = NULL FROM perf_pick p WHERE p.document_id = d.id"
         )
     conn.commit()
     return corpus
@@ -304,6 +327,49 @@ def summary(values: list[float]) -> dict[str, float]:
         "p50_ms": round(statistics.median(values) * 1000, 1),
         "p95_ms": round(pct(values, 95) * 1000, 1),
         "max_ms": round(max(values) * 1000, 1),
+    }
+
+
+def cleanup(factory: Any, sample: int = 200) -> dict[str, Any]:
+    """Phase 5 index maintenance (ADR-036) on the full corpus: what the worker does after
+    "publish this version" (refresh_document: index the older version from ing_parts, prune the
+    rest) for `sample` documents, then a full `check` and the removal of what it reports."""
+    with factory() as db:
+        picks = db.execute(
+            text(
+                "SELECT d.id, v.id FROM doc_documents d JOIN doc_versions v "
+                "ON v.document_id = d.id AND v.version_no = 1 "
+                "WHERE d.status = 'published' AND d.latest_version_id <> v.id "
+                "AND d.published_version_id <> v.id LIMIT :n"
+            ),
+            {"n": sample},
+        ).all()
+    refresh: list[float] = []
+    for doc_id, first in picks:
+        with factory.begin() as db:
+            db.execute(
+                text("UPDATE doc_documents SET published_version_id = :v WHERE id = :d"),
+                {"v": first, "d": doc_id},
+            )
+        started = time.perf_counter()
+        with factory.begin() as db:
+            indexer.refresh_document(db, doc_id)
+        refresh.append(time.perf_counter() - started)
+    started = time.perf_counter()
+    with factory() as db:
+        state = indexer.check(db)
+    check_s = time.perf_counter() - started
+    started = time.perf_counter()
+    indexer.remove_orphans(factory, state.orphaned)
+    remove_s = time.perf_counter() - started
+    with factory() as db:
+        after = indexer.check(db)
+    return {
+        "refresh_document": summary(refresh) if refresh else {},
+        "check_ms": round(check_s * 1000, 1),
+        "orphans_removed": len(state.orphaned),
+        "remove_orphans_ms": round(remove_s * 1000, 1),
+        "index_ok_after": after.ok,
     }
 
 
@@ -654,7 +720,9 @@ def markdown(result: dict[str, Any]) -> str:
     lines += [
         f"Corpus: {c['documents']} documents, {c['parts']} parts, "
         f"{c['chars'] / 1e6:.0f} M characters, "
-        f"{c['drafts']} drafts, {c['emails']} e-mails. Hardware: {result['hardware']}.",
+        f"{c['drafts']} drafts, {c['emails']} e-mails, {c['versions']} versions "
+        f"({c['waiting']} published documents with a newer version waiting). "
+        f"Hardware: {result['hardware']}.",
         "",
     ]
     ix = result["indexing"]
@@ -663,6 +731,17 @@ def markdown(result: dict[str, Any]) -> str:
         "",
         f"Full index (one process): {ix['seconds']} s, "
         f"{ix['documents_per_minute']} documents/min, {ix['parts_per_second']} parts/s.",
+        "",
+    ]
+    cu = result["cleanup"]
+    rd = cu["refresh_document"]
+    lines += [
+        "## Index clean-up (versions)",
+        "",
+        f"Publish an older version and refresh the document ({rd.get('n', 0)} documents): "
+        f"p50 {rd.get('p50_ms')} ms, p95 {rd.get('p95_ms')} ms, max {rd.get('max_ms')} ms. "
+        f"Full check {cu['check_ms']} ms; {cu['orphans_removed']} orphaned version(s) removed "
+        f"in {cu['remove_orphans_ms']} ms; index consistent afterwards: {cu['index_ok_after']}.",
         "",
     ]
     lines += [
@@ -746,8 +825,8 @@ def main() -> int:
         result["generate_seconds"] = round(time.perf_counter() - started, 1)
     engine = make_engine(settings)
     factory = make_session_factory(engine)
-    with factory() as db:
-        versions = [r[0] for r in db.execute(text("SELECT version_id FROM ing_results"))]
+    with factory() as db:  # the latest and the published version of each document (ADR-036)
+        versions = indexer.check(db).missing
     print(f"==> full index of {len(versions)} versions (one process)", flush=True)
     started = time.perf_counter()
     indexer.index_many(factory, versions)
@@ -757,6 +836,8 @@ def main() -> int:
         "documents_per_minute": round(len(versions) / seconds * 60),
         "parts_per_second": round(corpus.parts / seconds),
     }
+    print("==> index clean-up (publish an older version, refresh, check)", flush=True)
+    result["cleanup"] = cleanup(factory)
     with psycopg.connect(dsn, autocommit=True) as conn:
         conn.execute("VACUUM ANALYZE")
         result["sizes"] = sizes(conn)

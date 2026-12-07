@@ -11,6 +11,8 @@
 #      and a small text PDF and an image-only scan (OCR) and wait until the worker has
 #      processed them ("ready"; the scan's word is found by search, its text not logged), publish
 #      the TXT, find it through the search page, download it (content and safe headers),
+#      upload a second version of it (not searched until published), publish version 2 and
+#      wait until search finds only its text (search.refresh_document in the worker),
 #      send a unique "search phrase" to the search page and in
 #      the query string, Referer and HX-Current-URL and require that it appears in no
 #      container log (proxy, app, worker, db; ADR-025), log out
@@ -444,6 +446,48 @@ for query in "urz%C4%85dzenie" "spoldzielni"; do
 done
 rm -f "$SAMPLE_TXT" "$SAMPLE_PDF" "$DOWNLOAD"
 
+echo "==> New version of the published TXT: readers keep version 1 until version 2 is published"
+SAMPLE_V2="$(mktemp)"
+printf 'Protokół odbioru klimatyzatorów w magazynie numer dwa.\n' > "$SAMPLE_V2"
+# The CSRF token must be the first multipart field (curl keeps the order of -F).
+expect "upload version 2" 303 "$(status -X POST "$BASE$TXT_DOC/versions" \
+    -F "csrf_token=$(token "$TXT_DOC")" -F "note=smoke" -F "file=@$SAMPLE_V2;filename=v2.txt;type=text/plain")"
+rm -f "$SAMPLE_V2"
+V2=""
+for _ in $(seq 60); do
+    fragment="$(curl -sk -c "$JAR" -b "$JAR" -H "HX-Request: true" "$BASE$TXT_DOC/status")"
+    case "$fragment" in
+        *badge-done*) V2="$(printf '%s' "$fragment" | sed -n 's|.*/ingestion/versions/\([0-9a-f-]*\)/parts.*|\1|p' | head -n 1)"; break ;;
+        *badge-failed*) echo "FAILED: version 2 was not processed"; exit 1 ;;
+    esac
+    sleep 2
+done
+[ -n "$V2" ] || { echo "FAILED: version 2 is not \"ready\""; exit 1; }
+search_has() {  # search_has <query> -> 0 when the TXT document is in the results
+    case "$(curl -sk -c "$JAR" -b "$JAR" "$BASE/search?q=$1")" in
+        *"href=\"$TXT_DOC\""*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+search_has spoldzielni || { echo "FAILED: the published version 1 is no longer found"; exit 1; }
+search_has klimatyzator && { echo "FAILED: the unpublished version 2 is found"; exit 1; }
+echo "    version 2 ready, not yet searched; version 1 still found"
+expect "publish version 2" 303 "$(status -X POST "$BASE$TXT_DOC/lifecycle" \
+    --data-urlencode action=publish_version --data-urlencode expected=published \
+    --data-urlencode "version=$V2" --data-urlencode "csrf_token=$(token "$TXT_DOC")")"
+switched=""
+for _ in $(seq 30); do  # the worker re-indexes the document (search.refresh_document)
+    if search_has klimatyzator && ! search_has spoldzielni; then switched=yes; break; fi
+    sleep 2
+done
+if [ -z "$switched" ]; then
+    echo "FAILED: after publishing version 2 search does not show it alone; index state:"
+    compose exec -T app baza-wiedzy search-check || true
+    exit 1
+fi
+echo "    search: version 2 found, version 1 no longer"
+expect "search index consistent" 0 "$(compose exec -T app baza-wiedzy search-check >/dev/null 2>&1; echo $?)"
+
 echo "==> Search phrases never reach a log (query string, Referer, HX-Current-URL, redirects)"
 PHRASE="tajnafraza$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
 status -H "Referer: $BASE/search?q=$PHRASE" -H "HX-Current-URL: $BASE/search?q=$PHRASE" \
@@ -477,5 +521,5 @@ echo "    proxy, app, worker, ocr-worker, db logs: no search phrase; proxy log: 
 expect "logout" 303 "$(status -X POST "$BASE/logout" --data-urlencode "csrf_token=$(token /)")"
 expect "admin panel after logout" 303 "$(status "$BASE/admin/users")"
 rm -f "$JAR"
-echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, no search phrase in logs, logout"
+echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, no search phrase in logs, logout"
 exit 0
