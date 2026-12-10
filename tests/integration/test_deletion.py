@@ -685,14 +685,22 @@ def test_storage_cleanup_removes_unreferenced_originals_with_a_brake(
     # Pending deletions of the real storage are not this directory's business.
     monkeypatch.setattr(deletion, "purge_pending", lambda db, storage: (0, 0))
     capsys.readouterr()
+    # Default 24 hours: an original of three hours is not touched (an upload whose
+    # transaction has not committed yet is always younger than that).
     assert main(["storage-cleanup"]) == 0
+    assert "no version refers to: 0 of 0; removed 0" in capsys.readouterr().out
+    assert orphan.exists()
+    assert main(["storage-cleanup", "--orphans-older-than", "0.5"]) == 2
+    assert "at least 1 hour" in capsys.readouterr().out and orphan.exists()
+    two = ["storage-cleanup", "--orphans-older-than", "2"]
+    assert main(two) == 0
     assert "no version refers to: 1 of 2; removed 1" in capsys.readouterr().out
     assert kept.exists() and not orphan.exists() and fresh.exists()
 
     many = [place(uuid.uuid4().hex) for _ in range(12)]
-    assert main(["storage-cleanup"]) == 1
+    assert main(two) == 1
     assert "NOT removed" in capsys.readouterr().out and all(p.exists() for p in many)
-    assert main(["storage-cleanup", "--remove-many-orphans"]) == 0
+    assert main([*two, "--remove-many-orphans"]) == 0
     assert not any(p.exists() for p in many) and kept.exists()
 
 

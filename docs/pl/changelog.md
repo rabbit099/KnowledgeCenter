@@ -21,7 +21,7 @@ Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowan
 - Czekający OCR wersji, która przestaje być najnowsza, jest zatrzymywany; `baza-wiedzy ocr --pending` pomija wersje, które nie są ani najnowsze, ani opublikowane.
 - „Administracja” jest widoczna dla każdego, kto może otworzyć dowolną stronę panelu, także strony modułów (rola z samym `categories.manage` dostaje „Kategorie”).
 - `make perf` generuje wersje (około 20% dokumentów z 2–3) i mierzy sprzątanie indeksu; generuje też 12 kategorii (1–3 na około 90% dokumentów) i mierzy filtr kategorii i fasetę.
-- `baza-wiedzy storage-cleanup` usuwa też pliki usuniętych wersji, których usunięcie się nie udało, oraz oryginały, do których nie odwołuje się żadna wersja (starsze niż `--older-than`); powyżej max(10, 1%) oryginałów zatrzymuje się i prosi o `--remove-many-orphans`. Potrzebuje teraz bazy danych.
+- `baza-wiedzy storage-cleanup` usuwa też pliki usuniętych wersji, których usunięcie się nie udało, oraz oryginały, do których nie odwołuje się żadna wersja (starsze niż `--orphans-older-than`, domyślnie 24 godziny); powyżej max(10, 1%) oryginałów zatrzymuje się i prosi o `--remove-many-orphans`. Potrzebuje teraz bazy danych.
 - `documents.delete` wymaga w roli `documents.read_drafts` (role bez niego są oznaczone „niespójna”).
 - Worker przetwarzający wersję usuniętą w międzyczasie kończy spokojnie („pominięte”) zamiast zgłaszać błąd.
 - `make perf` generuje duplikaty (około 3% dokumentów w grupach po 2–4) i mierzy raport duplikatów; `make smoke` trwale usuwa wersję.

@@ -21,7 +21,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 - Waiting OCR of a version that stops being the latest is stopped; `baza-wiedzy ocr --pending` skips versions that are neither the latest nor the published one.
 - `make perf` generates versions (about 20% of documents with 2–3) and measures the index clean-up; it also generates 12 categories (1–3 on about 90% of documents) and measures the category filter and facet.
 - "Administracja" is shown to everyone who may open any page of the admin panel, also pages of modules (a role with only `categories.manage` gets "Kategorie").
-- `baza-wiedzy storage-cleanup` also removes files of deleted versions whose removal failed and originals no version refers to (older than `--older-than`); above max(10, 1%) of the originals it stops and asks for `--remove-many-orphans`. It now needs the database.
+- `baza-wiedzy storage-cleanup` also removes files of deleted versions whose removal failed and originals no version refers to (older than `--orphans-older-than`, default 24 hours); above max(10, 1%) of the originals it stops and asks for `--remove-many-orphans`. It now needs the database.
 - `documents.delete` requires `documents.read_drafts` in a role (roles that lack it are marked "niespójna").
 - A worker that processes a version deleted meanwhile ends quietly ("skipped") instead of reporting an error.
 - `make perf` generates duplicates (about 3% of the documents in groups of 2–4) and measures the duplicate report; `make smoke` deletes a version permanently.

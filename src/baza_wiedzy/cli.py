@@ -343,12 +343,17 @@ def _deleted_and_orphaned_files(settings: Settings, args: argparse.Namespace) ->
     from baza_wiedzy.modules.documents import deletion
     from baza_wiedzy.modules.documents.storage import LocalStorage
 
+    if args.orphans_older_than < 1:
+        print("--orphans-older-than must be at least 1 hour (uploads in progress).")
+        return 2
     storage = LocalStorage(settings.storage_dir)
     engine = make_engine(settings)
     try:
         with make_session_factory(engine)() as db:
             done, failing = deletion.purge_pending(db, storage)
-            orphans, scanned = deletion.unreferenced(db, storage, int(args.older_than * 3600))
+            orphans, scanned = deletion.unreferenced(
+                db, storage, int(args.orphans_older_than * 3600)
+            )
     finally:
         engine.dispose()
     print(f"Files of deleted versions removed: {done}; still failing: {failing}.")
@@ -793,8 +798,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=float,
         default=1.0,
         metavar="HOURS",
-        help="age limit for .incoming/ and unreferenced originals (default 1; .batches/ uses "
-        "UPLOAD_BATCH_HOURS)",
+        help="age limit for .incoming/ (default 1; .batches/ uses UPLOAD_BATCH_HOURS)",
+    )
+    cleanup.add_argument(
+        "--orphans-older-than",
+        type=float,
+        default=24.0,
+        metavar="HOURS",
+        help="age limit for originals no version refers to (default 24, at least 1): a file "
+        "stored by an upload whose database transaction has not committed yet is younger",
     )
     cleanup.add_argument(
         "--remove-many-orphans",
