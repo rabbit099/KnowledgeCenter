@@ -11,6 +11,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 - **Title and description** editable on the document page (same people as new versions); the description is shown on the document page and not searched.
 - Audit: `document.publish_version` (`version_id`, `previous_version_id`), `document.metadata_change` (`fields`); `document.upload` of a new version and `document.download` carry `version_no`.
 - **Categories** (Phase 5 stage B, ADR-037): a flat list managed in "Administracja → Kategorie" (`categories.manage`; names unique without regard to letter case and Polish characters; deleting a used category needs a confirmation and removes its assignments); several categories per document, assigned in "Edytuj tytuł, opis i kategorie" (owner with `documents.upload`, or `documents.edit_any`); labels on the document page and in search results; search filter "Kategoria" (any of the chosen, or "bez kategorii") and the facet "Kategorie w wynikach" counting only documents the user can find; `baza-wiedzy categories list | assign` for bulk assignment (e.g. an import). Audit: `category.create`, `category.rename`, `category.delete` (`assignments`), `document.categories_change` (category IDs only).
+- **Permanent deletion** (Phase 5 stage C, ADR-038, `documents.delete`, Admin only by default): "Usuń trwale…" for a document and "Usuń…" for a version, with a reason (duplicate / erasure) and a typed confirmation (version number, or the beginning of the document ID), without JavaScript too. The file, extracted text, index rows, e-mail headers and category assignments go; waiting jobs of the version do nothing. The published version of a published document goes only with another version published instead or after unpublishing; version numbers are never given again. Audit `document.version_delete`, `document.delete` (identifiers, version numbers, reason, number of files; never titles or file names).
+- **Duplicate report** "Administracja → Duplikaty" (`documents.edit_any`): groups of documents with identical content of the latest version among the documents the viewer can see, "Zostaw zaznaczony, pozostałe zarchiwizuj" (reversible), links to permanent deletion for `documents.delete`.
 - `search-check` reports index rows written before the last title or description edit ("title or description changed after indexing"); `reindex-search --missing` and the worker start re-index them.
 
 ### Changed
@@ -19,11 +21,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 - Waiting OCR of a version that stops being the latest is stopped; `baza-wiedzy ocr --pending` skips versions that are neither the latest nor the published one.
 - `make perf` generates versions (about 20% of documents with 2–3) and measures the index clean-up; it also generates 12 categories (1–3 on about 90% of documents) and measures the category filter and facet.
 - "Administracja" is shown to everyone who may open any page of the admin panel, also pages of modules (a role with only `categories.manage` gets "Kategorie").
+- `baza-wiedzy storage-cleanup` also removes files of deleted versions whose removal failed and originals no version refers to (older than `--older-than`); above max(10, 1%) of the originals it stops and asks for `--remove-many-orphans`. It now needs the database.
+- `documents.delete` requires `documents.read_drafts` in a role (roles that lack it are marked "niespójna").
+- A worker that processes a version deleted meanwhile ends quietly ("skipped") instead of reporting an error.
+- `make perf` generates duplicates (about 3% of the documents in groups of 2–4) and measures the duplicate report; `make smoke` deletes a version permanently.
 - The `worker` service consumes the queues `ingestion` and `search` (`docker-compose.yml`); `/ready` reports `worker` as not ready with `no heartbeat for queue search` until a worker with the new command runs. A refresh normally takes under a second and only a few seconds while the worker is busy; meanwhile a restored older version is not found by search.
 
 ### Database
 - `documents_0007`: `doc_versions.note`, `doc_documents.metadata_changed_at` (nullable, expand only; 0.5.x runs on the new schema). No reindex needed.
-- `documents_0008`: tables `doc_categories`, `doc_document_categories` (expand only; 0.5.x runs on the new schema). Heads: `core_0003`, `documents_0008`, `ingestion_0002`, `search_0003`. No reindex needed (categories are not in the search index).
+- `documents_0008`: tables `doc_categories`, `doc_document_categories` (expand only; 0.5.x runs on the new schema). No reindex needed (categories are not in the search index).
+- `documents_0009`: table `doc_file_deletions`, column `doc_documents.last_version_no` (nullable; expand only, 0.5.x runs on the new schema). Heads: `core_0003`, `documents_0009`, `ingestion_0002`, `search_0003`. No reindex needed.
 
 ## [0.5.1] - 2026-12-07
 

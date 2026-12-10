@@ -76,7 +76,7 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 - [ ] Podgląd w przeglądarce (opcjonalnie; ADR-025: osobna domena albo staranna ocena CSP)
 - [x] Edycja tytułu albo metadanych reindeksuje `srch_documents` wersji (zdarzenie albo wywołanie przez `search`)
 - [x] Usuwanie wierszy indeksu wersji, które nie są ani najnowsze, ani opublikowane
-- [ ] Obsługa duplikatów
+- [x] Obsługa duplikatów i trwałe usuwanie wersji oraz dokumentów (etap C, ADR-038)
 
 ### Faza 6 — Utrzymanie
 - [ ] Workflow wydań (tagi → GHCR)

@@ -76,7 +76,7 @@ Tick items when they are finished and documented.
 - [ ] Preview in the browser (stretch goal; ADR-025: separate origin or a careful CSP assessment)
 - [x] Editing the title or metadata reindexes `srch_documents` of the version (an event or a call through `search`)
 - [x] Remove index rows of versions that are neither the latest nor the published one
-- [ ] Duplicate handling
+- [x] Duplicate handling and permanent deletion of versions and documents (stage C, ADR-038)
 
 ### Phase 6 — Operations
 - [ ] Release workflow (tags → GHCR)

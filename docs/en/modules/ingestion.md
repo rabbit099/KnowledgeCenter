@@ -1,6 +1,6 @@
 # Module: ingestion
 
-> Applies to: v0.5.1 · Last reviewed: 2026-12-07
+> Applies to: v0.5.1 · Last reviewed: 2026-12-10
 
 ## Scope
 
@@ -29,6 +29,7 @@ Columns: [data-model.md](../data-model.md#ingestion).
 
 - Subscribes to `document.version.uploaded` (in `app`): enqueues `ingestion.process_version`. If Redis is down the version stays pending and the worker start enqueues it.
 - Publishes `document.version.extracted` (`document_id`, `version_id`; no text) through the outbox, at least once, after the parts are committed. Subscribers read the parts with `parts_of` and must be idempotent.
+- A version deleted permanently while it is processed (ADR-038): the text pass or OCR ends as "skipped" (log `version deleted meanwhile`), also when its file is already gone; nothing is stored and no event is published.
 
 ## Public interface
 
