@@ -17,7 +17,7 @@
   "restore": _("The document was restored as a draft."),
   "publish_version": _("The chosen version is published now."),
   "version_uploaded": _("The new version was uploaded. Processing runs in the background; readers still see the published version until you publish the new one."),
-  "metadata": _("The title and description were saved."),
+  "metadata": _("The changes were saved."),
   "metadata_unchanged": _("Nothing changed."),
 } %}
 {% if done in done_messages %}<p class="ok" role="status">{{ done_messages[done] }}</p>{% endif %}
@@ -41,6 +41,7 @@
   <dt>{{ _("Status") }}</dt><dd>{{ state_badge(document.status) }}{% if document.published_at and document.status == "published" %} <span class="muted">{{ _("since %(when)s", when=document.published_at.astimezone(tz).strftime("%Y-%m-%d %H:%M")) }}</span>{% endif %}{% if document.archived_at and document.status == "archived" %} <span class="muted">{{ _("since %(when)s", when=document.archived_at.astimezone(tz).strftime("%Y-%m-%d %H:%M")) }}</span>{% endif %}</dd>
   {% if version.ocr_applied %}<dt>{{ _("Text") }}</dt><dd><span class="badge badge-ocr">{{ _("text from OCR") }}</span> <span class="muted">{{ _("Recognised automatically from scanned pages: words and especially numbers (tax numbers, account and phone numbers, dates) may contain errors. Check them in the original before relying on them.") }}</span></dd>{% endif %}
   <dt>{{ _("Version") }}</dt><dd>{{ version.version_no }}{% if published_version and version.id == published_version.id and document.published_at %} <span class="muted">({{ _("published %(when)s", when=document.published_at.astimezone(tz).strftime("%Y-%m-%d %H:%M")) }})</span>{% elif history and published_version %} <span class="muted">({{ _("published: version %(no)s", no=published_version.version_no) }})</span>{% endif %}</dd>
+  {% if doc_categories %}<dt>{{ _("Categories") }}</dt><dd>{% for _id, name in doc_categories %}<span class="badge badge-category">{{ name }}</span> {% endfor %}</dd>{% endif %}
   {% if document.description %}<dt>{{ _("Description") }}</dt><dd class="pre-line">{{ document.description }}</dd>{% endif %}
   <dt>{{ _("File") }}</dt><dd>{{ version.original_filename }} ({{ version.kind|upper }}, {{ version.size_bytes|filesize }})</dd>
   <dt>SHA-256</dt><dd><code>{{ version.sha256 }}</code></dd>
@@ -107,7 +108,7 @@
 </details>
 {% endif %}
 <details class="edit-box">
-  <summary>{{ _("Edit the title and description") }}</summary>
+  <summary>{{ _("Edit the title, description and categories") }}</summary>
   <form class="stack" method="post" action="/documents/{{ document.id }}/metadata">
     {{ csrf() }}
     <label>{{ _("Title") }}
@@ -116,6 +117,18 @@
     <label>{{ _("Description (optional)") }}
       <textarea name="description" maxlength="2000" rows="4">{{ document.description or "" }}</textarea>
     </label>
+    {% if all_categories %}
+    <input type="hidden" name="categories_form" value="1">
+    {% set assigned = doc_categories|map(attribute=0)|list %}
+    <fieldset class="category-filter">
+      <legend>{{ _("Categories") }}</legend>
+      {% for c in all_categories %}
+      <label class="check"><input type="checkbox" name="category" value="{{ c.id }}"{% if c.id in assigned %} checked{% endif %}> {{ c.name }}</label>
+      {% endfor %}
+    </fieldset>
+    {% elif has_perm("categories.manage") %}
+    <p class="muted">{{ _("No categories yet: add them in Administration → Categories.") }}</p>
+    {% endif %}
     <button type="submit">{{ _("Save") }}</button>
   </form>
 </details>

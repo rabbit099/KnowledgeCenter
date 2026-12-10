@@ -95,3 +95,10 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .edit-box { margin: 1rem 0; }
 .edit-box summary { cursor: pointer; font-weight: 600; }
 .badge-waiting { background: #fff1cc; color: #6b4b00; }
+.inline-form { display: flex; gap: 0.5rem; align-items: end; flex-wrap: wrap; margin: 0; }
+.badge-category { background: #e6eef9; color: #1f4f8a; }
+.hit-categories { margin: 0.2rem 0; }
+.facet { margin: 0.5rem 0 1rem; }
+.facet a[aria-current] { font-weight: 600; }
+.category-filter { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
+.category-filter legend, .category-filter p { flex-basis: 100%; }

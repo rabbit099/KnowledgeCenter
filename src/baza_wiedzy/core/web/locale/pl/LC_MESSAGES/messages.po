@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: baza-wiedzy 0.0.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 15:41+0100\n"
+"POT-Creation-Date: 2026-12-10 08:27+0100\n"
 "PO-Revision-Date: 2026-11-12 11:27+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pl\n"
@@ -19,9 +19,27 @@ msgstr ""
 msgid " (handwriting, a picture or a very poor scan)"
 msgstr " (pismo odręczne, obraz albo bardzo słaby skan)"
 
+msgid "\"Without a category\" is used only when no category is chosen."
+msgstr "„Bez kategorii” działa tylko wtedy, gdy nie wybrano żadnej kategorii."
+
 #, python-format
 msgid "%(n)s characters"
 msgstr "%(n)s znaków"
+
+#, python-format
+msgid "%(n)s document(s) use this category; confirm to delete it."
+msgstr "Liczba dokumentów z tą kategorią: %(n)s. Potwierdź, aby ją usunąć."
+
+#, python-format
+msgid ""
+"%(num)d document has this category. Deleting it removes the category from that document (the "
+"document stays)."
+msgid_plural ""
+"%(num)d documents have this category. Deleting it removes the category from them (the documents "
+"stay)."
+msgstr[0] "%(num)d dokument ma tę kategorię. Usunięcie zdejmie z niego kategorię (dokument zostaje)."
+msgstr[1] "%(num)d dokumenty mają tę kategorię. Usunięcie zdejmie z nich kategorię (dokumenty zostają)."
+msgstr[2] "%(num)d dokumentów ma tę kategorię. Usunięcie zdejmie z nich kategorię (dokumenty zostają)."
 
 #, python-format
 msgid "%(num)d part"
@@ -110,8 +128,23 @@ msgstr "%(where)s: pominięto, nieobsługiwany typ pliku"
 msgid "%(where)s: text encoding %(enc)s"
 msgstr "%(where)s: kodowanie tekstu %(enc)s"
 
+msgid "A category with this name already exists (letter case and Polish characters do not count)."
+msgstr "Kategoria o tej nazwie już istnieje (wielkość liter i polskie znaki nie mają znaczenia)."
+
+msgid "A chosen category no longer exists. Reload the page."
+msgstr "Wybrana kategoria już nie istnieje. Odśwież stronę."
+
 msgid "A file with identical content already exists in:"
 msgstr "Plik o identycznej treści już istnieje w:"
+
+msgid ""
+"A flat list; a document may have several categories. Letter case and Polish characters do not "
+"make a name different (\"Umowy\" = \"umowy\", \"Łódź\" = \"Lodz\"). Readers see the categories on"
+" the document page and in search results."
+msgstr ""
+"Płaska lista; dokument może mieć kilka kategorii. Wielkość liter i polskie znaki nie odróżniają "
+"nazw („Umowy” = „umowy”, „Łódź” = „Lodz”). Czytelnicy widzą kategorie na stronie dokumentu i w "
+"wynikach wyszukiwania."
 
 msgid "A new document is a draft: only you and administrators can see it."
 msgstr "Nowy dokument jest szkicem: widzisz go tylko ty i administratorzy."
@@ -154,6 +187,9 @@ msgstr ""
 
 msgid "Actor"
 msgstr "Wykonawca"
+
+msgid "Add"
+msgstr "Dodaj"
 
 msgid "Add an AD user in advance"
 msgstr "Dodaj z wyprzedzeniem użytkownika AD"
@@ -203,6 +239,9 @@ msgstr "Wróć na stronę główną"
 msgid "Background worker"
 msgstr "Przetwarzanie w tle"
 
+msgid "Bulk assignment for an import: baza-wiedzy categories assign (see the operations guide)."
+msgstr "Zbiorcze przypisanie przy imporcie: baza-wiedzy categories assign (zob. podręcznik operatora)."
+
 msgid "By"
 msgstr "Kto"
 
@@ -211,6 +250,18 @@ msgstr "Anuluj"
 
 msgid "Cancel OCR"
 msgstr "Anuluj OCR"
+
+msgid "Categories"
+msgstr "Kategorie"
+
+msgid "Categories in the results"
+msgstr "Kategorie w wynikach"
+
+msgid "Categories in the results:"
+msgstr "Kategorie w wynikach:"
+
+msgid "Category (any of the chosen ones)"
+msgstr "Kategoria (dowolna z wybranych)"
 
 msgid "Cc"
 msgstr "DW"
@@ -269,6 +320,9 @@ msgstr "Dezaktywuj (unieważnia wszystkie sesje)"
 msgid "Delete"
 msgstr "Usuń"
 
+msgid "Delete the category"
+msgstr "Usuń kategorię"
+
 msgid "Delete the role"
 msgstr "Usuń rolę"
 
@@ -293,6 +347,9 @@ msgstr "Nazwa wyświetlana (opcjonalnie)"
 msgid "Document search is not available for your account."
 msgstr "Wyszukiwanie dokumentów nie jest dostępne dla Twojego konta."
 
+msgid "Documents"
+msgstr "Dokumenty"
+
 msgid "Download"
 msgstr "Pobierz"
 
@@ -305,11 +362,8 @@ msgstr "E-mail"
 msgid "E-mail (EML, MSG)"
 msgstr "E-mail (EML, MSG)"
 
-msgid "Edit metadata, archive and restore documents of others"
-msgstr "Edycja metadanych, archiwizacja i przywracanie dokumentów innych osób"
-
-msgid "Edit the title and description"
-msgstr "Edytuj tytuł i opis"
+msgid "Edit the title, description and categories"
+msgstr "Edytuj tytuł, opis i kategorie"
 
 msgid "English"
 msgstr "angielski"
@@ -378,6 +432,10 @@ msgstr "Potwierdzam: członkowie tej grupy dostaną rolę Administrator."
 #, python-format
 msgid "I understand that %(count)s user(s) will lose this role."
 msgstr "Rozumiem, że użytkownicy (%(count)s) stracą tę rolę."
+
+#, python-format
+msgid "I understand that the category is removed from %(count)s document(s)."
+msgstr "Rozumiem, że kategoria zostanie zdjęta z dokumentów (liczba: %(count)s)."
 
 msgid "IP address"
 msgstr "Adres IP"
@@ -484,11 +542,30 @@ msgstr "Nazwa, e-mail i DN pochodzą z Active Directory i są aktualizowane przy
 msgid "Nested groups"
 msgstr "Grupy zagnieżdżone"
 
+msgid "New category"
+msgstr "Nowa kategoria"
+
 msgid "New role"
 msgstr "Nowa rola"
 
+msgid "New versions, title, description, categories, archive and restore documents of others"
+msgstr "Nowe wersje, tytuł, opis, kategorie, archiwizacja i przywracanie cudzych dokumentów"
+
 msgid "Next"
 msgstr "Następna"
+
+msgid "No categories yet."
+msgstr "Nie ma jeszcze kategorii."
+
+msgid "No categories yet: add them in Administration → Categories."
+msgstr "Nie ma jeszcze kategorii: dodaj je w Administracja → Kategorie."
+
+msgid "No document has this category."
+msgstr "Żaden dokument nie ma tej kategorii."
+
+#, python-format
+msgid "No document with ID %(id)s."
+msgstr "Nie ma dokumentu o identyfikatorze %(id)s."
 
 msgid "No documents found."
 msgstr "Nie znaleziono dokumentów."
@@ -687,6 +764,9 @@ msgstr ""
 msgid "Remove"
 msgstr "Usuń"
 
+msgid "Rename"
+msgstr "Zmień nazwę"
+
 msgid "Request refused"
 msgstr "Żądanie odrzucone"
 
@@ -837,6 +917,9 @@ msgstr "Konto zostało aktywowane."
 msgid "The account was deactivated and its sessions were revoked."
 msgstr "Konto zostało dezaktywowane, a jego sesje unieważnione."
 
+msgid "The changes were saved."
+msgstr "Zmiany zostały zapisane."
+
 msgid "The chosen version is published now."
 msgstr "Wybrana wersja jest teraz opublikowana."
 
@@ -958,6 +1041,16 @@ msgstr ""
 msgid "The group was not found in Active Directory."
 msgstr "Nie znaleziono tej grupy w Active Directory."
 
+#, python-format
+msgid "The name is too long (at most %(n)s characters)."
+msgstr "Nazwa jest za długa (najwyżej %(n)s znaków)."
+
+msgid "The name must not be empty."
+msgstr "Nazwa nie może być pusta."
+
+msgid "The name must not contain control characters."
+msgstr "Nazwa nie może zawierać znaków sterujących."
+
 msgid ""
 "The new version was uploaded. Processing runs in the background; readers still see the published "
 "version until you publish the new one."
@@ -1000,9 +1093,6 @@ msgid ""
 msgstr ""
 "Nie rozpoznano kodowania tekstu (obsługiwane: UTF-8, Windows-1250, ISO-8859-2). Zapisz plik w "
 "UTF-8 i wgraj go ponownie."
-
-msgid "The title and description were saved."
-msgstr "Tytuł i opis zostały zapisane."
 
 #, python-format
 msgid "The title is too long (at most %(n)s characters)."
@@ -1101,8 +1191,12 @@ msgstr "Wgraj mimo to"
 msgid "Upload documents"
 msgstr "Wgraj dokumenty"
 
-msgid "Upload documents and new versions (they start as drafts)"
-msgstr "Wgrywanie dokumentów i nowych wersji (zaczynają jako szkice)"
+msgid ""
+"Upload documents (they start as drafts); new versions, title, description and categories of own "
+"documents"
+msgstr ""
+"Wgrywanie dokumentów (zaczynają jako szkice); nowe wersje, tytuł, opis i kategorie własnych "
+"dokumentów"
 
 msgid "Upload result"
 msgstr "Wynik wgrywania"
@@ -1170,6 +1264,9 @@ msgstr "aktywne"
 
 msgid "all"
 msgstr "wszystkie"
+
+msgid "all categories"
+msgstr "wszystkie kategorie"
 
 msgid "all documents I can see"
 msgstr "wszystkie dokumenty, które widzę"
@@ -1322,6 +1419,9 @@ msgstr "oczekuje"
 msgid "waiting for your decision (possible duplicates): %(n)s"
 msgstr "czeka na Twoją decyzję (możliwe duplikaty): %(n)s"
 
+msgid "without a category"
+msgstr "bez kategorii"
+
 msgid "yes"
 msgstr "tak"
 
@@ -1370,4 +1470,16 @@ msgstr "…albo przeciągnij pliki tutaj"
 #~ "%(where)s: OCR nie znalazł (prawie) żadnego tekstu "
 #~ "na stronach %(pages)s (pismo odręczne, obraz albo "
 #~ "bardzo słaby skan)"
+
+#~ msgid "Edit metadata, archive and restore documents of others"
+#~ msgstr "Edycja metadanych, archiwizacja i przywracanie dokumentów innych osób"
+
+#~ msgid "Edit the title and description"
+#~ msgstr "Edytuj tytuł i opis"
+
+#~ msgid "The title and description were saved."
+#~ msgstr "Tytuł i opis zostały zapisane."
+
+#~ msgid "Upload documents and new versions (they start as drafts)"
+#~ msgstr "Wgrywanie dokumentów i nowych wersji (zaczynają jako szkice)"
 

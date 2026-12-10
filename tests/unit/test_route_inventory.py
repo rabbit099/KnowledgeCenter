@@ -74,7 +74,7 @@ def test_admin_routes_require_a_permission_not_just_a_login() -> None:
     for route in _app_routes():
         if isinstance(route, APIRoute) and route.path.startswith("/admin"):
             markers = _access(route.dependant)
-            if not any(m.startswith(("permission:", "any:")) for m in markers):
+            if not any(m.startswith(("permission:", "any:", "admin-menu")) for m in markers):
                 weak.append(route.path)
     assert not weak, f"admin routes without a permission check: {weak}"
 

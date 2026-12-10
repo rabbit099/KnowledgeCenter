@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 15:41+0100\n"
+"POT-Creation-Date: 2026-12-10 08:27+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -20,9 +20,26 @@ msgstr ""
 msgid " (handwriting, a picture or a very poor scan)"
 msgstr ""
 
+msgid "\"Without a category\" is used only when no category is chosen."
+msgstr ""
+
 #, python-format
 msgid "%(n)s characters"
 msgstr ""
+
+#, python-format
+msgid "%(n)s document(s) use this category; confirm to delete it."
+msgstr ""
+
+#, python-format
+msgid ""
+"%(num)d document has this category. Deleting it removes the category from that document (the "
+"document stays)."
+msgid_plural ""
+"%(num)d documents have this category. Deleting it removes the category from them (the documents "
+"stay)."
+msgstr[0] ""
+msgstr[1] ""
 
 #, python-format
 msgid "%(num)d part"
@@ -94,7 +111,19 @@ msgstr ""
 msgid "%(where)s: text encoding %(enc)s"
 msgstr ""
 
+msgid "A category with this name already exists (letter case and Polish characters do not count)."
+msgstr ""
+
+msgid "A chosen category no longer exists. Reload the page."
+msgstr ""
+
 msgid "A file with identical content already exists in:"
+msgstr ""
+
+msgid ""
+"A flat list; a document may have several categories. Letter case and Polish characters do not "
+"make a name different (\"Umowy\" = \"umowy\", \"Łódź\" = \"Lodz\"). Readers see the categories on"
+" the document page and in search results."
 msgstr ""
 
 msgid "A new document is a draft: only you and administrators can see it."
@@ -135,6 +164,9 @@ msgid "Active Directory login is disabled (LDAP_ENABLED=false): only local accou
 msgstr ""
 
 msgid "Actor"
+msgstr ""
+
+msgid "Add"
 msgstr ""
 
 msgid "Add an AD user in advance"
@@ -185,6 +217,9 @@ msgstr ""
 msgid "Background worker"
 msgstr ""
 
+msgid "Bulk assignment for an import: baza-wiedzy categories assign (see the operations guide)."
+msgstr ""
+
 msgid "By"
 msgstr ""
 
@@ -192,6 +227,18 @@ msgid "Cancel"
 msgstr ""
 
 msgid "Cancel OCR"
+msgstr ""
+
+msgid "Categories"
+msgstr ""
+
+msgid "Categories in the results"
+msgstr ""
+
+msgid "Categories in the results:"
+msgstr ""
+
+msgid "Category (any of the chosen ones)"
 msgstr ""
 
 msgid "Cc"
@@ -251,6 +298,9 @@ msgstr ""
 msgid "Delete"
 msgstr ""
 
+msgid "Delete the category"
+msgstr ""
+
 msgid "Delete the role"
 msgstr ""
 
@@ -275,6 +325,9 @@ msgstr ""
 msgid "Document search is not available for your account."
 msgstr ""
 
+msgid "Documents"
+msgstr ""
+
 msgid "Download"
 msgstr ""
 
@@ -287,10 +340,7 @@ msgstr ""
 msgid "E-mail (EML, MSG)"
 msgstr ""
 
-msgid "Edit metadata, archive and restore documents of others"
-msgstr ""
-
-msgid "Edit the title and description"
+msgid "Edit the title, description and categories"
 msgstr ""
 
 msgid "English"
@@ -356,6 +406,10 @@ msgstr ""
 
 #, python-format
 msgid "I understand that %(count)s user(s) will lose this role."
+msgstr ""
+
+#, python-format
+msgid "I understand that the category is removed from %(count)s document(s)."
 msgstr ""
 
 msgid "IP address"
@@ -457,10 +511,29 @@ msgstr ""
 msgid "Nested groups"
 msgstr ""
 
+msgid "New category"
+msgstr ""
+
 msgid "New role"
 msgstr ""
 
+msgid "New versions, title, description, categories, archive and restore documents of others"
+msgstr ""
+
 msgid "Next"
+msgstr ""
+
+msgid "No categories yet."
+msgstr ""
+
+msgid "No categories yet: add them in Administration → Categories."
+msgstr ""
+
+msgid "No document has this category."
+msgstr ""
+
+#, python-format
+msgid "No document with ID %(id)s."
 msgstr ""
 
 msgid "No documents found."
@@ -653,6 +726,9 @@ msgstr ""
 msgid "Remove"
 msgstr ""
 
+msgid "Rename"
+msgstr ""
+
 msgid "Request refused"
 msgstr ""
 
@@ -796,6 +872,9 @@ msgstr ""
 msgid "The account was deactivated and its sessions were revoked."
 msgstr ""
 
+msgid "The changes were saved."
+msgstr ""
+
 msgid "The chosen version is published now."
 msgstr ""
 
@@ -902,6 +981,16 @@ msgstr ""
 msgid "The group was not found in Active Directory."
 msgstr ""
 
+#, python-format
+msgid "The name is too long (at most %(n)s characters)."
+msgstr ""
+
+msgid "The name must not be empty."
+msgstr ""
+
+msgid "The name must not contain control characters."
+msgstr ""
+
 msgid ""
 "The new version was uploaded. Processing runs in the background; readers still see the published "
 "version until you publish the new one."
@@ -935,9 +1024,6 @@ msgstr ""
 msgid ""
 "The text encoding could not be recognised (supported: UTF-8, Windows-1250, ISO-8859-2). Save the "
 "file as UTF-8 and upload it again."
-msgstr ""
-
-msgid "The title and description were saved."
 msgstr ""
 
 #, python-format
@@ -1032,7 +1118,9 @@ msgstr ""
 msgid "Upload documents"
 msgstr ""
 
-msgid "Upload documents and new versions (they start as drafts)"
+msgid ""
+"Upload documents (they start as drafts); new versions, title, description and categories of own "
+"documents"
 msgstr ""
 
 msgid "Upload result"
@@ -1098,6 +1186,9 @@ msgid "active"
 msgstr ""
 
 msgid "all"
+msgstr ""
+
+msgid "all categories"
 msgstr ""
 
 msgid "all documents I can see"
@@ -1248,6 +1339,9 @@ msgstr ""
 
 #, python-format
 msgid "waiting for your decision (possible duplicates): %(n)s"
+msgstr ""
+
+msgid "without a category"
 msgstr ""
 
 msgid "yes"

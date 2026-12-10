@@ -18,6 +18,13 @@ from sqlalchemy.orm import Session
 from baza_wiedzy.core.db.models import User
 from baza_wiedzy.core.permissions.service import CurrentUser
 from baza_wiedzy.core.web.pagination import Page
+from baza_wiedzy.modules.documents.categories import NONE as NO_CATEGORY
+from baza_wiedzy.modules.documents.categories import (
+    all_categories,
+    categories_of,
+    category_links,
+    sorted_categories,
+)
 from baza_wiedzy.modules.documents.filenames import sanitize as sanitize_filename
 from baza_wiedzy.modules.documents.filetypes import UnsupportedFile
 from baza_wiedzy.modules.documents.filetypes import detect as detect_kind
@@ -37,6 +44,7 @@ from baza_wiedzy.modules.documents.models import (
     STATUS_ARCHIVED,
     STATUS_DRAFT,
     STATUS_PUBLISHED,
+    Category,
     Document,
     EmailMetadata,
     Version,
@@ -85,6 +93,7 @@ __all__ = [
     "FAILED",
     "KIND_GROUPS",
     "NEEDS_OCR",
+    "NO_CATEGORY",
     "OCR_DONE",
     "OCR_FAILED",
     "OCR_NONE",
@@ -97,6 +106,7 @@ __all__ = [
     "STATUS_ARCHIVED",
     "STATUS_DRAFT",
     "STATUS_PUBLISHED",
+    "Category",
     "Claim",
     "Document",
     "EmailMetadata",
@@ -106,11 +116,14 @@ __all__ = [
     "ScopeFilters",
     "UnsupportedFile",
     "Version",
+    "all_categories",
     "apply_subject_title",
     "can_edit",
     "can_reprocess",
     "can_see_authors",
     "cancel_ocr",
+    "categories_of",
+    "category_links",
     "claim",
     "claim_ocr",
     "detect_kind",
@@ -139,6 +152,7 @@ __all__ = [
     "save_email_metadata",
     "search_scope",
     "set_ocr_pages",
+    "sorted_categories",
     "versions_of",
     "visibility_clause",
     "visible_duplicates",

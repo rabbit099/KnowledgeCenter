@@ -9,6 +9,7 @@ from fastapi.routing import APIRoute
 from starlette.routing import Mount
 
 from baza_wiedzy.core.auth.deps import ACCESS_MARKER
+from baza_wiedzy.core.registry import load_registry
 
 PUBLIC = {
     ("GET", "/health"),
@@ -62,9 +63,17 @@ def protected_endpoints(app: FastAPI) -> list[tuple[str, str, set[str]]]:
     return endpoints
 
 
+def admin_menu_codes() -> set[str]:
+    """Permissions of the admin menu items of all modules (the marker "admin-menu" of /admin)."""
+    registry = load_registry(["documents", "ingestion", "search"])
+    return {i.permission for i in registry.menu("admin") if i.permission is not None}
+
+
 def allowed(markers: set[str], permissions: frozenset[str]) -> bool:
     """Would a logged-in user with `permissions` pass these access dependencies?"""
     for marker in markers:
+        if marker == "admin-menu" and not admin_menu_codes() & permissions:
+            return False
         if marker.startswith("permission:") and marker.split(":", 1)[1] not in permissions:
             return False
         if marker.startswith("any:") and not set(marker.split(":", 1)[1].split(",")) & permissions:

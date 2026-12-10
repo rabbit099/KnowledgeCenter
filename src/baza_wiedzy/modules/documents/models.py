@@ -182,3 +182,36 @@ class EmailMetadata(Base):
     cc_addrs: Mapped[str | None] = mapped_column(Text)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     message_id: Mapped[str | None] = mapped_column(Text)
+
+
+class Category(Base):
+    """A flat category (Phase 5 stage B, ADR-037). `name` as typed (trimmed); `name_key` the
+    name folded for uniqueness: lower case, Polish letters without diacritics, single spaces
+    ("Umowy", "umowy" and "Umowy " are the same category; so are "Łódź" and "Lodz")."""
+
+    __tablename__ = "doc_categories"
+    __table_args__ = (UniqueConstraint("name_key"),)
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    name_key: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = _now()
+
+
+class DocumentCategory(Base):
+    """Assignment of a category to a document; removed with either of them."""
+
+    __tablename__ = "doc_document_categories"
+    __table_args__ = (
+        # Filter and facet go from a category to its documents (the primary key serves the
+        # other direction: the categories of a document).
+        Index("ix_doc_document_categories_category_id_document_id", "category_id", "document_id"),
+    )
+
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("doc_documents.id", ondelete="CASCADE"), primary_key=True
+    )
+    category_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("doc_categories.id", ondelete="CASCADE"), primary_key=True
+    )
+    assigned_at: Mapped[datetime] = _now()

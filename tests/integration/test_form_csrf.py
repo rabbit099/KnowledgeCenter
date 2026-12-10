@@ -24,7 +24,7 @@ from sqlalchemy import select
 from baza_wiedzy.core.config import Settings
 from baza_wiedzy.core.db.models import AdGroupRoleMap, Role
 from baza_wiedzy.main import create_app
-from baza_wiedzy.modules.documents.models import Document, Version
+from baza_wiedzy.modules.documents.models import Category, Document, Version
 from baza_wiedzy.modules.ingestion import routes as ingestion_routes
 from baza_wiedzy.modules.ingestion import tasks
 from route_helpers import protected_endpoints
@@ -140,6 +140,11 @@ def cases(app: FastAPI) -> dict[str, Callable[[], Case]]:
         db.add(mapping)
         db.flush()
         role_id, doomed_id, mapping_id = role.id, doomed.id, mapping.id
+        kept = Category(name=f"Kategoria {tag}", name_key=f"kategoria {tag}")
+        gone = Category(name=f"Do usunięcia {tag}", name_key=f"do usuniecia {tag}")
+        db.add_all([kept, gone])
+        db.flush()
+        category_id, doomed_category_id = kept.id, gone.id
     up = login(app, publisher)
     text = f"tekst testowy {tag}".encode()  # unique: earlier cases publish their documents
     response = up.post(
@@ -219,6 +224,16 @@ def cases(app: FastAPI) -> dict[str, Callable[[], Case]]:
             "/admin/ad-groups", f"/admin/ad-groups/{mapping_id}/delete"
         ),
         "/admin/audit/export": lambda: Case("/admin/audit", "/admin/audit/export"),
+        "/admin/categories": lambda: Case(
+            "/admin/categories", "/admin/categories", {"name": f"Nowa {uuid.uuid4().hex[:8]}"}
+        ),
+        "/admin/categories/{category_id}": lambda: Case(
+            "/admin/categories", f"/admin/categories/{category_id}"
+        ),
+        "/admin/categories/{category_id}/delete": lambda: Case(
+            f"/admin/categories/{doomed_category_id}/delete",
+            f"/admin/categories/{doomed_category_id}/delete",
+        ),
         "/documents/upload": lambda: Case("/documents/upload", "/documents/upload"),
         "/documents/upload/batches/{batch_id}/{row}": lambda: Case(
             f"/documents?batch={batch_id}", f"/documents/upload/batches/{batch_id}/0"
@@ -265,6 +280,9 @@ ROUTES = [
     "/admin/ad-groups",
     "/admin/ad-groups/{mapping_id}/delete",
     "/admin/audit/export",
+    "/admin/categories",
+    "/admin/categories/{category_id}",
+    "/admin/categories/{category_id}/delete",
     "/documents/upload",
     "/documents/upload/batches/{batch_id}/{row}",
     "/ingestion/versions/{version_id}/reprocess",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -334,6 +335,82 @@ def _storage_cleanup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _categories_list(args: argparse.Namespace) -> int:
+    from baza_wiedzy.core.config import Settings
+    from baza_wiedzy.core.db.session import make_engine, make_session_factory
+    from baza_wiedzy.modules.documents import categories
+
+    engine = make_engine(Settings())
+    try:
+        with make_session_factory(engine).begin() as db:
+            counts = categories.assignment_counts(db)
+            rows = [(c.id, c.name, counts.get(c.id, 0)) for c in categories.all_categories(db)]
+    finally:
+        engine.dispose()
+    for category_id, name, count in rows:
+        print(f"{category_id}  {count:>6}  {name}")
+    print(f"{len(rows)} category(ies).")
+    return 0
+
+
+def _document_ids(args: argparse.Namespace) -> list[uuid.UUID]:
+    values = list(args.document or [])
+    if args.ids_file:
+        stream = sys.stdin if args.ids_file == "-" else open(args.ids_file, encoding="utf-8")  # noqa: SIM115
+        with stream:
+            values += [line.split("#", 1)[0].strip() for line in stream]
+    ids: list[uuid.UUID] = []
+    for value in values:
+        if not value:
+            continue
+        try:
+            ids.append(uuid.UUID(value))
+        except ValueError:
+            raise _CliError(f"Not a document ID: {value!r}.") from None
+    if not ids:
+        raise _CliError("No document IDs (--document or --ids-file).")
+    return ids
+
+
+def _categories_assign(args: argparse.Namespace) -> int:
+    """Bulk assignment (e.g. after an import), audited per document with source cli."""
+    from baza_wiedzy.core.audit.service import CLI_ACTOR
+    from baza_wiedzy.core.config import Settings
+    from baza_wiedzy.core.db.session import make_engine, make_session_factory
+    from baza_wiedzy.modules.documents import categories
+
+    document_ids = _document_ids(args)
+    engine = make_engine(Settings())
+    try:
+        with make_session_factory(engine).begin() as db:
+            chosen = []
+            for raw in args.category:
+                category = categories.find_by_name(db, raw)
+                if category is None and args.create_missing and not args.remove:
+                    try:
+                        category = categories.create(db, CLI_ACTOR, raw, ip=None)
+                    except categories.CategoryError as exc:
+                        raise _CliError(exc.message % exc.params) from exc
+                    print(f"Created the category {category.name!r}.")
+                if category is None:
+                    raise _CliError(
+                        f"No category named {raw!r} (see: baza-wiedzy categories list; "
+                        "--create-missing creates it)."
+                    )
+                chosen.append(category.id)
+            try:
+                changed, unchanged = categories.assign_many(
+                    db, CLI_ACTOR, document_ids, chosen, remove=args.remove
+                )
+            except categories.CategoryError as exc:
+                raise _CliError(exc.message % exc.params) from exc
+    finally:
+        engine.dispose()
+    verb = "removed from" if args.remove else "assigned to"
+    print(f"Categories {verb} {changed} document(s); {unchanged} already as requested.")
+    return 0
+
+
 def _cli_runtime() -> Runtime:
     from baza_wiedzy.core import runtime
     from baza_wiedzy.core.config import Settings
@@ -639,6 +716,34 @@ def main(argv: Sequence[str] | None = None) -> int:
     user_active.add_argument("username")
     user_active.add_argument("state", choices=["on", "off"])
     user_active.set_defaults(handler=_user_active)
+
+    categories_cmd = commands.add_parser(
+        "categories", help="list categories; assign them to many documents (e.g. an import)"
+    )
+    categories_actions = categories_cmd.add_subparsers(
+        dest="categories_command", metavar="ACTION", required=True
+    )
+    categories_list = categories_actions.add_parser(
+        "list", help="ID, number of documents, name (Polish order)"
+    )
+    categories_list.set_defaults(handler=_categories_list)
+    assign = categories_actions.add_parser(
+        "assign",
+        help="add (or --remove) categories to documents given by ID; audited per document",
+    )
+    assign.add_argument(
+        "--category", action="append", required=True, metavar="NAME",
+        help="category name (letter case and Polish characters do not matter); repeatable",
+    )  # fmt: skip
+    assign.add_argument("--document", action="append", metavar="ID", help="document ID; repeatable")
+    assign.add_argument(
+        "--ids-file", metavar="FILE", help="file with one document ID per line ('-': stdin)"
+    )
+    assign.add_argument(
+        "--create-missing", action="store_true", help="create categories that do not exist"
+    )
+    assign.add_argument("--remove", action="store_true", help="remove instead of adding")
+    assign.set_defaults(handler=_categories_assign)
 
     cleanup = commands.add_parser(
         "storage-cleanup",

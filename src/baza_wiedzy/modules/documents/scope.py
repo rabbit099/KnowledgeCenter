@@ -6,6 +6,10 @@ columns that search filters and shows. Search joins its index to this subquery, 
 the choice of version and the filters stay in SQL and in this module. Processing that failed
 takes the version out of search (decision of Phase 3, backlog): its text may be missing or old.
 
+Categories (Phase 5 stage B, ADR-037) are a filter of the scope (EXISTS on the assignments,
+any of the chosen categories, or none at all); they are not copied into the search index, so
+assigning or renaming a category needs no reindex.
+
 `index_metadata` gives search the fields it copies into its own index (title, file name,
 e-mail headers) when a version is (re)indexed.
 
@@ -24,7 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, Subquery, and_, case, func, select, union
+from sqlalchemy import ColumnElement, Select, Subquery, and_, case, exists, func, select, union
 from sqlalchemy.orm import Session
 
 from baza_wiedzy.core.db.models import User
@@ -34,6 +38,7 @@ from baza_wiedzy.modules.documents.models import (
     STATUS_ARCHIVED,
     STATUS_DRAFT,
     Document,
+    DocumentCategory,
     EmailMetadata,
     Version,
 )
@@ -54,6 +59,10 @@ class ScopeFilters:
     since: datetime | None = None  # document date >= since (UTC)
     before: datetime | None = None  # document date < before (UTC)
     include_archived: bool = False
+    # Phase 5 stage B (ADR-037): documents with ANY of these categories (OR); `uncategorised`:
+    # documents without a category (the caller never combines the two).
+    categories: tuple[uuid.UUID, ...] = ()
+    uncategorised: bool = False
 
 
 def current_version_column() -> ColumnElement[Any]:
@@ -99,6 +108,15 @@ def search_scope(user: CurrentUser, filters: ScopeFilters) -> Subquery:
         query = query.where(doc_date >= filters.since)
     if filters.before is not None:
         query = query.where(doc_date < filters.before)
+    if filters.categories:
+        query = query.where(
+            exists().where(
+                DocumentCategory.document_id == Document.id,
+                DocumentCategory.category_id.in_(filters.categories),
+            )
+        )
+    elif filters.uncategorised:
+        query = query.where(~exists().where(DocumentCategory.document_id == Document.id))
     return query.subquery("scope")
 
 

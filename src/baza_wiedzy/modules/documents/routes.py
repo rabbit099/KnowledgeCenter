@@ -37,6 +37,7 @@ from baza_wiedzy.core.permissions.service import CurrentUser
 from baza_wiedzy.core.web.i18n import N_
 from baza_wiedzy.modules.documents import (
     batches,
+    categories,
     download,
     filenames,
     lifecycle,
@@ -488,6 +489,10 @@ def _detail(
         if history
         else set(),
         "can_edit": versions.can_edit(user, document),
+        "doc_categories": categories.categories_of(db, [document.id])[document.id],
+        "all_categories": categories.all_categories(db)
+        if versions.can_edit(user, document)
+        else [],
         "max_mb": settings.max_upload_mb,
         "duplicates": api.visible_duplicates(db, user, shown.sha256, exclude_version_id=shown.id),
         "done": request.query_params.get("done"),
@@ -645,17 +650,31 @@ def edit_metadata(
     document_id: str,
     title: Annotated[str, Form(max_length=2000)] = "",
     description: Annotated[str, Form(max_length=10000)] = "",
+    category: Annotated[list[str] | None, Form()] = None,
+    categories_form: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
-    """Title and description (versions.py: who may, audit)."""
+    """Title, description and categories (versions.py and categories.py: who may, audit). The
+    form marks itself with categories_form=1, so "no category ticked" is told apart from a form
+    without the category fields (no category exists yet)."""
     key = _document_key(document_id)
+    ip = client_ip(request)
     try:
-        changed = versions.edit_metadata(
-            db, user, key, title=title, description=description, ip=client_ip(request)
-        )
+        changed = versions.edit_metadata(db, user, key, title=title, description=description, ip=ip)
+        categories_changed = False
+        if categories_form == "1":
+            chosen = [_document_key(value) for value in category or []]
+            categories_changed = bool(categories.set_for_document(db, user, key, chosen, ip=ip))
         db.commit()
     except versions.NotVisible:
         db.rollback()
         raise HTTPException(status_code=404) from None
+    except categories.CategoryError as exc:
+        db.rollback()
+        document = _visible(db, user, document_id)
+        return _detail(
+            request, db, user, document, error=exc.message, error_values=dict(exc.params),
+            status=exc.status_code,
+        )  # fmt: skip
     except versions.VersionError as exc:
         db.rollback()
         document = _visible(db, user, document_id)
@@ -668,8 +687,9 @@ def edit_metadata(
             error_values=_values(exc),
             status=exc.status_code,
         )
-    if changed:
+    if changed:  # categories are not in the search index: only title and description
         request.app.state.events.publish(DOCUMENT_METADATA_CHANGED, {"document_id": str(key)})
+    if changed or categories_changed:
         return RedirectResponse(f"/documents/{key}?done=metadata", status_code=303)
     return RedirectResponse(f"/documents/{key}?done=metadata_unchanged", status_code=303)
 

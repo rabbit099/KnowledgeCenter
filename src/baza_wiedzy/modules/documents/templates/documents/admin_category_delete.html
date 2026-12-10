@@ -1,0 +1,21 @@
+{% extends "admin/base.html" %}
+{% from "admin/_macros.html" import csrf with context %}
+{% block admin %}
+<h1>{{ _("Delete the category") }} „{{ category.name }}”</h1>
+{% if error %}<p class="fail" role="alert">{{ _(error.message, **error.params) }}</p>{% endif %}
+{% if used %}
+<p>{{ ngettext("%(num)d document has this category. Deleting it removes the category from that document (the document stays).", "%(num)d documents have this category. Deleting it removes the category from them (the documents stay).", used) }}</p>
+{% else %}
+<p>{{ _("No document has this category.") }}</p>
+{% endif %}
+<form method="post" action="/admin/categories/{{ category.id }}/delete" class="stack">
+  {{ csrf() }}
+  {% if used %}
+  <label class="check"><input type="checkbox" name="confirm" value="yes" required> {{ _("I understand that the category is removed from %(count)s document(s).", count=used) }}</label>
+  {% else %}
+  <input type="hidden" name="confirm" value="yes">
+  {% endif %}
+  <button type="submit">{{ _("Delete") }}</button>
+</form>
+<p><a href="/admin/categories">{{ _("Cancel") }}</a></p>
+{% endblock %}
