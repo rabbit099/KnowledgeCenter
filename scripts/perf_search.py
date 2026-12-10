@@ -12,9 +12,10 @@ a volume). Steps, each timed and written to perf-results/perf-<N>.md and .json:
 3. VACUUM ANALYZE, then sizes: heap, TOAST, each GIN index, the trigram index, and the
    tsvector columns themselves;
 4. queries (selective, typical, broad, phrase, exclusion, identifiers, typo, filters, sort by
-   date) as a Reader and as Admin: p50/p95/max of the whole backend call (ranking, count,
-   headlines, details), warm cache; EXPLAIN (ANALYZE, BUFFERS) of the main statement for three
-   of them;
+   date, categories: 12 categories, 1-3 on about 90% of the documents; every search also
+   computes the category facet) as a Reader and as Admin: p50/p95/max of the whole backend
+   call (ranking, count, facet, headlines, details), warm cache; EXPLAIN (ANALYZE, BUFFERS)
+   of the main statement for three of them;
 5. 10 concurrent searches (threads, own connections): p50/p95 and searches per second;
 6. evaluation of a Hunspell dictionary without diacritics (pl_unaccent, files made by the
    `dict` service of docker-compose.perf.yml): memory per connection, extra space, collisions
@@ -140,6 +141,9 @@ class Corpus:
     versions: int = 0  # all versions (Phase 5: about 20% of documents have 2 or 3)
     waiting: int = 0  # published documents whose newer version waits for publication
     samples: dict[str, str] = field(default_factory=dict)  # existing values for the queries
+    categories: int = 0  # Phase 5 stage B: categories and their assignments
+    assignments: int = 0
+    uncategorised: int = 0
 
 
 def nip(rng: random.Random) -> str:
@@ -309,8 +313,46 @@ def generate(conn: psycopg.Connection[Any], n: int, seed: int = 20261118) -> Cor
             "published_at = CASE WHEN p.status = 'published' THEN d.created_at END, "
             "description = NULL FROM perf_pick p WHERE p.document_id = d.id"
         )
+    assign_categories(conn, rng, corpus)
     conn.commit()
     return corpus
+
+
+CATEGORY_NAMES = (
+    "Umowy", "Faktury", "Procedury", "Instrukcje", "Protokoły", "Korespondencja", "Kadry",
+    "Serwis", "Bezpieczeństwo", "Zamówienia", "Szkolenia", "Archiwum zakładowe",
+)  # fmt: skip
+
+
+def assign_categories(conn: psycopg.Connection[Any], rng: random.Random, corpus: Corpus) -> None:
+    """Twelve categories with uneven sizes (the first ones much larger, like real ones); about
+    90% of the documents get 1-3 of them, the rest none (the "without a category" filter)."""
+    ids = [uuid.uuid4() for _ in CATEGORY_NAMES]
+    weights = [1 / (k + 1) for k in range(len(ids))]
+    with conn.cursor() as cur:
+        for cid, name in zip(ids, CATEGORY_NAMES, strict=True):
+            cur.execute(
+                "INSERT INTO doc_categories (id, name, name_key) VALUES (%s, %s, %s)",
+                (cid, name, name.casefold()),
+            )
+        documents = [r[0] for r in cur.execute("SELECT id FROM doc_documents ORDER BY id")]
+        buf = io.StringIO()
+        for document_id in documents:
+            if rng.random() < 0.1:
+                corpus.uncategorised += 1
+                continue
+            chosen: set[uuid.UUID] = set()
+            for _ in range(rng.choice((1, 1, 2, 3))):
+                chosen.add(rng.choices(ids, weights)[0])
+            for cid in chosen:
+                buf.write(f"{document_id}\t{cid}\n")
+                corpus.assignments += 1
+        with cur.copy("COPY doc_document_categories (document_id, category_id) FROM STDIN") as cp:
+            cp.write(buf.getvalue())
+    corpus.categories = len(ids)
+    corpus.samples["category_big"] = str(ids[0])
+    corpus.samples["category_mid"] = str(ids[3])
+    corpus.samples["category_small"] = str(ids[-1])
 
 
 # --- measurement helpers ----------------------------------------------------------------------
@@ -409,6 +451,32 @@ def queries(samples: dict[str, str]) -> list[tuple[str, dict[str, Any]]]:
             {"query": "faktura", "kinds": ("pdf",), "since": datetime(2024, 1, 1, tzinfo=UTC)},
         ),
         ("sort by date", {"query": "umowa", "sort": "date"}),
+        (
+            "category: one large",
+            {"query": "przegląd urządzeń", "categories": (uuid.UUID(samples["category_big"]),)},
+        ),
+        (
+            "category: two (any of them)",
+            {
+                "query": "umowie dostawy",
+                "categories": (
+                    uuid.UUID(samples["category_mid"]),
+                    uuid.UUID(samples["category_small"]),
+                ),
+            },
+        ),
+        ("category: without a category", {"query": "faktura", "uncategorised": True}),
+        (
+            "category + phrase + exclusion",
+            {
+                "query": '"protokół odbioru" -korekta',
+                "categories": (uuid.UUID(samples["category_big"]),),
+            },
+        ),
+        (
+            "broad + category",
+            {"query": "umowa", "categories": (uuid.UUID(samples["category_small"]),)},
+        ),
         ("broad: one common word", {"query": "umowa"}),
         ("broad: very common word", {"query": "przez"}),
     ]
@@ -721,7 +789,10 @@ def markdown(result: dict[str, Any]) -> str:
         f"Corpus: {c['documents']} documents, {c['parts']} parts, "
         f"{c['chars'] / 1e6:.0f} M characters, "
         f"{c['drafts']} drafts, {c['emails']} e-mails, {c['versions']} versions "
-        f"({c['waiting']} published documents with a newer version waiting). "
+        f"({c['waiting']} published documents with a newer version waiting), "
+        f"{c.get('categories', 0)} categories with {c.get('assignments', 0)} assignments "
+        f"({c.get('uncategorised', 0)} documents without a category). "
+        f"Every query also computes the category facet. "
         f"Hardware: {result['hardware']}.",
         "",
     ]

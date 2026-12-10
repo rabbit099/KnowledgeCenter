@@ -13,6 +13,7 @@
 #      the TXT, find it through the search page, download it (content and safe headers),
 #      upload a second version of it (not searched until published), publish version 2 and
 #      wait until search finds only its text (search.refresh_document in the worker),
+#      create a category, assign it to the TXT, find it with the category filter and facet,
 #      send a unique "search phrase" to the search page and in
 #      the query string, Referer and HX-Current-URL and require that it appears in no
 #      container log (proxy, app, worker, db; ADR-025), log out
@@ -494,6 +495,33 @@ else
     exit 1
 fi
 
+echo "==> Category: created in the admin panel, assigned to the TXT, search filter and facet"
+expect "create a category" 303 "$(status -X POST "$BASE/admin/categories" \
+    --data-urlencode "name=Smoke Kategoria" --data-urlencode "csrf_token=$(token /admin/categories)")"
+expect "the same name in other letters" 422 "$(status -X POST "$BASE/admin/categories" \
+    --data-urlencode "name=SMOKE kategória" --data-urlencode "csrf_token=$(token /admin/categories)")"
+CATEGORY="$(curl -sk -c "$JAR" -b "$JAR" "$BASE/admin/categories" \
+    | sed -n 's/.*id="name-\([0-9a-f-]\{36\}\)".*value="Smoke Kategoria".*/\1/p' | head -n 1)"
+[ -n "$CATEGORY" ] || { echo "FAILED: the new category is not listed"; exit 1; }
+TITLE="$(curl -sk -c "$JAR" -b "$JAR" "$BASE$TXT_DOC" | sed -n 's/.*name="title"[^>]* value="\([^"]*\)".*/\1/p' | head -n 1)"
+[ -n "$TITLE" ] || { echo "FAILED: no title field on the document page"; exit 1; }
+expect "assign the category" 303 "$(status -X POST "$BASE$TXT_DOC/metadata" \
+    --data-urlencode "title=$TITLE" --data-urlencode categories_form=1 \
+    --data-urlencode "category=$CATEGORY" --data-urlencode "csrf_token=$(token "$TXT_DOC")")"
+page="$(curl -sk -c "$JAR" -b "$JAR" "$BASE/search?q=klimatyzator&category=$CATEGORY")"
+case "$page" in
+    *"href=\"$TXT_DOC\""*"badge-category\">Smoke Kategoria"*) echo "    filter by the category: found, labelled" ;;
+    *) echo "FAILED: the category filter does not find the TXT with its label"; exit 1 ;;
+esac
+case "$page" in
+    *'class="facet"'*"Smoke Kategoria (1)"*) echo "    facet: Smoke Kategoria (1)" ;;
+    *) echo "FAILED: the facet does not count the category"; exit 1 ;;
+esac
+case "$(curl -sk -c "$JAR" -b "$JAR" "$BASE/search?q=klimatyzator&category=none")" in
+    *"href=\"$TXT_DOC\""*) echo "FAILED: \"without a category\" finds the TXT"; exit 1 ;;
+    *) echo "    filter \"without a category\": TXT not found (correct)" ;;
+esac
+
 echo "==> Search phrases never reach a log (query string, Referer, HX-Current-URL, redirects)"
 PHRASE="tajnafraza$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
 status -H "Referer: $BASE/search?q=$PHRASE" -H "HX-Current-URL: $BASE/search?q=$PHRASE" \
@@ -527,5 +555,5 @@ echo "    proxy, app, worker, ocr-worker, db logs: no search phrase; proxy log: 
 expect "logout" 303 "$(status -X POST "$BASE/logout" --data-urlencode "csrf_token=$(token /)")"
 expect "admin panel after logout" 303 "$(status "$BASE/admin/users")"
 rm -f "$JAR"
-echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, no search phrase in logs, logout"
+echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, category filter and facet, no search phrase in logs, logout"
 exit 0
