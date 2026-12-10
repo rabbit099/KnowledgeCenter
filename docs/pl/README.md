@@ -73,7 +73,7 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 ### Faza 5 — Cykl życia dokumentu
 - [x] Wersje, publikacja wybranej wersji (szkic / opublikowany / zarchiwizowany: Faza 3)
 - [x] Kategorie oraz filtr kategorii w wyszukiwaniu
-- [ ] Podgląd w przeglądarce (opcjonalnie; ADR-025: osobna domena albo staranna ocena CSP)
+- [x] Podgląd w przeglądarce: strony PDF jako obrazy renderowane na serwerze (etap D, ADR-039)
 - [x] Edycja tytułu albo metadanych reindeksuje `srch_documents` wersji (zdarzenie albo wywołanie przez `search`)
 - [x] Usuwanie wierszy indeksu wersji, które nie są ani najnowsze, ani opublikowane
 - [x] Obsługa duplikatów i trwałe usuwanie wersji oraz dokumentów (etap C, ADR-038)

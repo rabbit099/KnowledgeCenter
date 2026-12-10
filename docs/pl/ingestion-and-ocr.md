@@ -1,6 +1,6 @@
 # Przetwarzanie dokumentów i OCR
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-10
 
 Jak wgrany plik staje się przeszukiwalnym tekstem. Walidacja uploadu i zapis plików należą do modułu `documents`; opisane tu przetwarzanie należy do modułu `ingestion` (zobacz [modules/ingestion.md](modules/ingestion.md)).
 
@@ -213,6 +213,15 @@ pdfium (PDF) i LibreOffice (DOC) to kod natywny, który na złośliwym lub uszko
 - awaria (sygnał) to trwały błąd „uszkodzony plik”, przekroczenie czasu to błąd przejściowy: ponawiany, a po ostatniej próbie „Przetwarzanie trwało dłużej niż limit czasu”.
 
 Dodatkowo obowiązuje limit pamięci kontenera workera. Zmierzone 2026-11-17 na produkcyjnym pliku Compose z ustawieniami domyślnymi (2 procesy workera): w spoczynku 173 MiB; podczas przetwarzania 26 plików naraz (m.in. PDF 300 stron, DOC 1,5 MB z 3000 akapitów, TXT 10 MB i mail z dziesięcioma załącznikami PDF) najwyżej 457 MiB (szczyt cgroup z pamięcią podręczną stron 495 MiB), wszystko w 18 s; potem 339 MiB (Python zatrzymuje zwolnioną pamięć). `WORKER_MEMORY_LIMIT=2g` zostawia więc miejsce na jedną konwersję LibreOffice (≤ 1 GB) i bardzo duże teksty; przy każdym dodatkowym procesie workera zwiększ go o około 0,6 GB.
+
+## Podgląd stron
+
+Wersje PDF dostają obrazy stron do strony podglądu (ADR-039), renderowane przez procesy `worker` z kolejki `preview` (po ekstrakcji i wyszukiwaniu, więc podglądy nigdy ich nie opóźniają).
+
+- **Kiedy**: `PREVIEW_AUTO=true` (domyślnie): każda wgrana wersja PDF od razu ma stan „pending” i jest renderowana kilka sekund później. Przy `false` nic nie jest renderowane aż do `baza-wiedzy previews --missing`. Inne formaty nigdy nie mają podglądu.
+- **Jak**: `preview_child.py` renderuje pierwsze `PREVIEW_MAX_PAGES` (30) stron przez pdfium do WebP (najwyżej 1240 × 3508 pikseli na stronę, około 150 dpi dla A4) w procesie potomnym z `PREVIEW_TIMEOUT_SECONDS` (120) i `PREVIEW_MEMORY_MB` (1024); worker sprawdza pliki i przenosi je do `/data/storage/derived/<aa>/<bb>/<klucz>/`.
+- **Wyniki** (`doc_versions.preview_status`): `ready`; `skipped` dla PDF chronionego hasłem; `failed` dla pliku uszkodzonego, awarii, limitu pamięci lub czasu albo strony o nieużywalnym rozmiarze; powód jest widoczny na stronie podglądu („Podgląd niedostępny: …”). Bez ponowień: `baza-wiedzy previews <ID>` próbuje ponownie na życzenie. Wersja usunięta w trakcie renderowania kończy się w logu jako „skipped” i nie zostawia plików.
+- **Wpisy w logu** (worker): `preview: done version=<ID> pages=3 of=5 seconds=0.8`, `preview: failed version=<ID> reason=memory or crash`, `preview: skipped version=<ID> reason=password protected`; nigdy tytuł ani nazwa pliku.
 
 ## Utrzymanie
 

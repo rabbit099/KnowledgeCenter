@@ -34,7 +34,7 @@ Out of scope unless explicitly requested: SSO/Kerberos, per-category access cont
 | Web | FastAPI + Jinja2 + HTMX (server-rendered, no SPA, no Node build step if avoidable) |
 | DB access | SQLAlchemy 2.x (sync) + psycopg 3, Alembic migrations |
 | Database | PostgreSQL 16 (custom image with the Polish Hunspell dictionary), extensions `pg_trgm`, `unaccent` |
-| Queue | Dramatiq + Redis (parsing in the `worker` service, queue `ingestion`; index refresh in the same processes, queue `search`, ADR-036; OCR in `ocr-worker`, queue `ocr`; ADR-033) |
+| Queue | Dramatiq + Redis (parsing in the `worker` service, queue `ingestion`; index refresh in the same processes, queue `search`, ADR-036; page previews there too, queue `preview`, ADR-039; OCR in `ocr-worker`, queue `ocr`; ADR-033) |
 | PDF text | pypdfium2 (per page) |
 | OCR | OCRmyPDF + Tesseract (`pol` + `eng`) |
 | DOCX | python-docx with a raw-XML fallback |
@@ -78,8 +78,8 @@ baza-wiedzy/
 │   │   ├── admin/         # admin panel skeleton
 │   │   └── web/           # base templates, static/, locale/ (gettext)
 │   └── modules/
-│       ├── documents/     # module.py, routes, models, visibility.py, lifecycle.py, versions.py (new versions, title/description, history), download.py, batches.py (multi-upload results), categories.py + admin_routes.py (flat categories, ADR-037), deletion.py (hard deletion, file tombstones), duplicates.py (duplicate report, ADR-038), services/api.py, storage
-│       ├── ingestion/     # module.py, extractors/, pipeline.py, sandbox.py, outbox.py, language.py, tasks.py (queues ingestion, ocr), ocr.py, services/api.py
+│       ├── documents/     # module.py, routes, models, visibility.py, lifecycle.py, versions.py (new versions, title/description, history), download.py, batches.py (multi-upload results), categories.py + admin_routes.py (flat categories, ADR-037), deletion.py (hard deletion, file tombstones), duplicates.py (duplicate report, ADR-038), previews.py (page preview state, ADR-039), services/api.py, storage
+│       ├── ingestion/     # module.py, extractors/, pipeline.py, sandbox.py, outbox.py, language.py, tasks.py (queues ingestion, ocr, preview), ocr.py, preview.py + preview_child.py (page previews of PDFs, ADR-039), services/api.py
 │       └── search/        # module.py, models.py, backend.py (SearchBackend), postgres.py (queries, ranking), identifiers.py, indexer.py, tasks.py (search.refresh_document), snippets.py, routes, services/api.py
 ├── tests/             # unit/, integration/, search_golden/, fixtures/ (synthetic generators: samples.py, ole2.py, msg.py; search_corpus.py: golden corpus + make probki)
 ├── scripts/           # check_docs.py, check_release.py, smoke_test.sh, offline_bundle.sh, make_samples.py; later update.sh, rollback.sh, backup.sh, restore.sh
@@ -91,7 +91,7 @@ baza-wiedzy/
 
 ## 5. Commands (keep the Makefile as the single entry point)
 
-`make up` · `make down` · `make logs` · `make test` · `make test-db` · `make smoke` · `make lint` (incl. `make lint-workflows`) · `make fmt` · `make migrate` · `make revision branch=<branch> m="message"` · `make shell` · `make seed-samples` · `make probki DIR=<dir>` · `make perf N=<docs>` (manual) · `make perf-ocr PAGES=<n> [BEST=1]` (manual) · `make relevance DIR=<docs> QUERIES=<file> AS=<user> [OCR=1]` (local only; company files never inside the public repository) · `make docs-check` · `make messages` · `make build`
+`make up` · `make down` · `make logs` · `make test` · `make test-db` · `make smoke` · `make lint` (incl. `make lint-workflows`) · `make fmt` · `make migrate` · `make revision branch=<branch> m="message"` · `make shell` · `make seed-samples` · `make probki DIR=<dir>` · `make perf N=<docs>` (manual) · `make perf-ocr PAGES=<n> [BEST=1]` (manual) · `make perf-preview DOCS=<n>` (manual) · `make relevance DIR=<docs> QUERIES=<file> AS=<user> [OCR=1]` (local only; company files never inside the public repository) · `make docs-check` · `make messages` · `make build`
 
 If you add or rename a command, update this section and `docs/*/deployment-operations.md`.
 

@@ -1,6 +1,6 @@
 # Ingestion and OCR
 
-> Applies to: v0.5.1 · Last reviewed: 2026-12-07
+> Applies to: v0.5.1 · Last reviewed: 2026-12-10
 
 How an uploaded file becomes searchable text. Upload validation and storage belong to the `documents` module; the processing described here belongs to the `ingestion` module (see [modules/ingestion.md](modules/ingestion.md)).
 
@@ -213,6 +213,15 @@ pdfium (PDF) and LibreOffice (DOC) are native code that may crash, hang or alloc
 - a crash (signal) is a permanent "damaged file" error, a timeout a transient one: retried, and after the last attempt "Przetwarzanie trwało dłużej niż limit czasu".
 
 The worker container's memory limit applies on top. Measured on 2026-11-17 with the production Compose file and the defaults (2 worker processes): idle 173 MiB; while processing 26 files at once (among them a 300-page PDF, a 1.5 MB DOC with 3000 paragraphs, a 10 MB TXT and an e-mail with ten PDF attachments) at most 457 MiB (cgroup peak including page cache 495 MiB), all done in 18 s; 339 MiB afterwards (Python keeps freed memory). `WORKER_MEMORY_LIMIT=2g` therefore leaves room for one LibreOffice conversion (≤ 1 GB) and very large texts; raise it by about 0.6 GB per extra worker process.
+
+## Page previews
+
+PDF versions get page images for the preview page (ADR-039), rendered by the `worker` processes from the queue `preview` (after extraction and search, so previews never delay them).
+
+- **When**: `PREVIEW_AUTO=true` (default): every uploaded PDF version is "pending" at once and rendered a few seconds later. With `false` nothing is rendered until `baza-wiedzy previews --missing`. Other formats never get a preview.
+- **How**: `preview_child.py` renders the first `PREVIEW_MAX_PAGES` (30) pages with pdfium into WebP (at most 1240 × 3508 pixels per page, about 150 dpi for A4) in a child process with `PREVIEW_TIMEOUT_SECONDS` (120) and `PREVIEW_MEMORY_MB` (1024); the worker checks the files and moves them to `/data/storage/derived/<aa>/<bb>/<key>/`.
+- **Outcomes** (`doc_versions.preview_status`): `ready`; `skipped` for a password-protected PDF; `failed` for a damaged file, a crash, the memory or time limit, or a page of unusable size; the reason is shown on the preview page ("Podgląd niedostępny: …"). No retries: `baza-wiedzy previews <ID>` tries again on purpose. A version deleted while it is rendered ends as "skipped" in the log and leaves no files.
+- **Log lines** (worker): `preview: done version=<ID> pages=3 of=5 seconds=0.8`, `preview: failed version=<ID> reason=memory or crash`, `preview: skipped version=<ID> reason=password protected`; never a title or file name.
 
 ## Operations
 

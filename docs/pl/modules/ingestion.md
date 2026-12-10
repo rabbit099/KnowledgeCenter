@@ -27,7 +27,7 @@ Kolumny: [data-model.md](../data-model.md#ingestion).
 
 ## Zdarzenia
 
-- Subskrybuje `document.version.uploaded` (w `app`): kolejkuje `ingestion.process_version`. Gdy Redis jest niedostępny, wersja zostaje w stanie oczekiwania i kolejkuje ją start workera.
+- Subskrybuje `document.version.uploaded` (w `app`): kolejkuje `ingestion.process_version`, a przy `PREVIEW_AUTO` także `ingestion.render_preview` (kolejka `preview`, ADR-039: `preview.py` renderuje strony w `preview_child.py`; wersja, która nie jest PDF albo nie jest „pending”, jest pomijana). Gdy Redis jest niedostępny, wersja zostaje w stanie oczekiwania i kolejkuje ją start workera.
 - Publikuje `document.version.extracted` (`document_id`, `version_id`; bez tekstu) przez outbox, co najmniej raz, po zatwierdzeniu części. Subskrybenci czytają części przez `parts_of` i muszą być idempotentni.
 - Wersja trwale usunięta w trakcie przetwarzania (ADR-038): przebieg tekstowy albo OCR kończy się jako „pominięty” (log `version deleted meanwhile`), także gdy jej pliku już nie ma; nic nie jest zapisywane i żadne zdarzenie nie jest publikowane.
 

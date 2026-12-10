@@ -73,7 +73,7 @@ Tick items when they are finished and documented.
 ### Phase 5 — Document lifecycle
 - [x] Versions, publishing a chosen version (draft / published / archived: Phase 3)
 - [x] Categories, and the category filter in search
-- [ ] Preview in the browser (stretch goal; ADR-025: separate origin or a careful CSP assessment)
+- [x] Preview in the browser: PDF pages as server-rendered images (stage D, ADR-039)
 - [x] Editing the title or metadata reindexes `srch_documents` of the version (an event or a call through `search`)
 - [x] Remove index rows of versions that are neither the latest nor the published one
 - [x] Duplicate handling and permanent deletion of versions and documents (stage C, ADR-038)

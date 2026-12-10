@@ -28,6 +28,8 @@ Wgrywanie działa także z wyłączonym JavaScriptem (bez przeciągania i bez sp
 
 **Kategorie** (w tym samym formularzu, „Edytuj tytuł, opis i kategorie”; te same osoby): zaznacz dowolnie wiele kategorii z listy prowadzonej przez administratorów. Każdy, kto widzi dokument, widzi jego kategorie: na stronie dokumentu i jako etykiety w wynikach wyszukiwania. Zmiana działa w wyszukiwaniu od razu (bez ponownego indeksowania).
 
+**Podgląd plików PDF**: na stronie dokumentu PDF przycisk „Podgląd” pokazuje jego strony jako obrazy w przeglądarce (pierwsze 30 stron; dłuższy plik to zaznacza, a resztę zawiera pobranie). Zaraz po wgraniu strona przez kilka sekund mówi „Podgląd jest przygotowywany”. „Podgląd niedostępny” oznacza plik chroniony hasłem, uszkodzony albo zbyt wymagający; pobierz go zamiast tego. Inne formaty (Word, e-mail, tekst) nie mają podglądu. Kto może pobrać wersję, może ją podejrzeć; otwarcie podglądu trafia do dziennika audytu tak jak pobranie.
+
 ### Wyszukiwanie
 
 Pole wyszukiwania jest na stronie głównej i pod „Szukaj”. Wpisz co najmniej 2 i najwyżej 200 znaków i naciśnij Enter.

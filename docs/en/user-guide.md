@@ -28,6 +28,8 @@ Uploading also works with JavaScript switched off (without dragging and without 
 
 **Categories** (in the same form, "Edytuj tytuł, opis i kategorie"; the same people): tick any number of categories from the list the administrators keep. Everyone who sees the document sees its categories, on the document page and as labels in search results. A change takes effect in search at once (no re-indexing).
 
+**Preview of PDF files**: on the page of a PDF document, "Podgląd" shows its pages as images in the browser (the first 30 pages; a longer file says so, and the rest is in the download). Right after an upload the page says "Podgląd jest przygotowywany" for a few seconds. "Podgląd niedostępny" means the file is password protected, damaged or too demanding; download it instead. Other formats (Word, e-mail, text) have no preview. Who may download a version may preview it; opening a preview is recorded in the audit log like a download.
+
 ### Searching
 
 The search field is on the start page and under "Szukaj". Type at least 2 and at most 200 characters and press Enter.
