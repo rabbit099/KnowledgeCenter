@@ -34,7 +34,7 @@ Out of scope unless explicitly requested: SSO/Kerberos, per-category access cont
 | Web | FastAPI + Jinja2 + HTMX (server-rendered, no SPA, no Node build step if avoidable) |
 | DB access | SQLAlchemy 2.x (sync) + psycopg 3, Alembic migrations |
 | Database | PostgreSQL 16 (custom image with the Polish Hunspell dictionary), extensions `pg_trgm`, `unaccent` |
-| Queue | Dramatiq + Redis (parsing in the `worker` service, OCR in `ocr-worker`, queue `ocr`; ADR-033) |
+| Queue | Dramatiq + Redis (parsing in the `worker` service, queue `ingestion`; index refresh in the same processes, queue `search`, ADR-036; OCR in `ocr-worker`, queue `ocr`; ADR-033) |
 | PDF text | pypdfium2 (per page) |
 | OCR | OCRmyPDF + Tesseract (`pol` + `eng`) |
 | DOCX | python-docx with a raw-XML fallback |

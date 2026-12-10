@@ -158,9 +158,11 @@ services:
     <<: *hardening
     # Two database connections per worker process (ADR-016, ADR-026): the job, and the handler
     # of an outbox event (search indexing) that runs while the delivery holds the outbox row.
-    # One thread per process. Only the queue "ingestion": OCR has its own service (ocr-worker),
-    # so ordinary uploads never wait behind a long OCR (ADR-033).
-    command: ["dramatiq", "baza_wiedzy.worker", "--processes", "${WORKER_PROCESSES:-2}", "--threads", "1", "--queues", "ingestion"]
+    # One thread per process. Queues "ingestion" and "search": OCR has its own service
+    # (ocr-worker), so ordinary uploads never wait behind a long OCR (ADR-033); "search" holds
+    # the short index refreshes after a publication or a title edit, run before any waiting
+    # extraction (ADR-036).
+    command: ["dramatiq", "baza_wiedzy.worker", "--processes", "${WORKER_PROCESSES:-2}", "--threads", "1", "--queues", "ingestion", "search"]
     environment:
       <<: *app-env
       DB_POOL_SIZE: "2"

@@ -14,9 +14,11 @@ Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowan
 
 ### Changed
 - Indeks wyszukiwania zawiera tylko najnowszą i opublikowaną wersję każdego dokumentu; wiersze starszych wersji są usuwane (ich tekst zostaje w ingestion, więc ponowna publikacja nie wymaga nowej ekstrakcji). Po aktualizacji start workera usuwa takie wiersze, jeśli istnieją; `search-check` pokazuje je jako „indexed but no longer extracted or an older version”.
-- Po publikacji albo zmianie tytułu worker indeksuje dokument ponownie (aktor `search.refresh_document` w kolejce `ingestion`): wyniki wyszukiwania pokazują nową wersję albo tytuł kilka sekund później.
+- Po publikacji albo zmianie tytułu worker indeksuje dokument ponownie (aktor `search.refresh_document` we własnej kolejce `search`, brany przed czekającymi ekstrakcjami): wyniki wyszukiwania pokazują nową wersję albo tytuł kilka sekund później.
 - Czekający OCR wersji, która przestaje być najnowsza, jest zatrzymywany; `baza-wiedzy ocr --pending` pomija wersje, które nie są ani najnowsze, ani opublikowane.
 - `make perf` generuje wersje (około 20% dokumentów z 2–3) i mierzy sprzątanie indeksu.
+
+- Usługa `worker` obsługuje kolejki `ingestion` i `search` (`docker-compose.yml`); `/ready` zgłasza `worker` jako niegotowy z `no heartbeat for queue search`, dopóki nie działa worker z nową komendą. Odświeżenie zwykle trwa poniżej sekundy, a przy zajętym workerze tylko kilka sekund; w tym czasie przywrócona starsza wersja nie jest znajdowana przez wyszukiwarkę.
 
 ### Database
 - `documents_0007`: `doc_versions.note`, `doc_documents.metadata_changed_at` (dopuszczają NULL, tylko expand; 0.5.x działa na nowym schemacie). Głowy: `core_0003`, `documents_0007`, `ingestion_0002`, `search_0003`. Reindeksacja niepotrzebna.

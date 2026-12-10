@@ -3,7 +3,8 @@
 Actors are declared in modules (manifest `tasks`) and bound to the broker at startup by
 `bind_tasks`, so the same actor objects work with the real broker and with test brokers.
 Each worker process keeps a heartbeat key in Redis whose value names the queues it consumes
-("*" = all); /ready checks per queue that one exists (worker: "ingestion", ocr-worker: "ocr"),
+("*" = all); /ready checks per queue that one exists (worker: "ingestion" and "search",
+ocr-worker: "ocr"),
 and the Docker healthcheck of a worker container checks its own key:
 `python -m baza_wiedzy.core.queue` (exit 0 = alive).
 """
@@ -131,18 +132,24 @@ def _consumes(value: bytes | str | None, queue: str) -> bool:
     return text in (ALL_QUEUES, LEGACY_VALUE) or queue in text.split(",")
 
 
-def heartbeat_check(client: redis.Redis, queue: str) -> ReadyCheck:
-    """OK when a live worker process consumes `queue`."""
+def heartbeat_check(client: redis.Redis, *queues: str) -> ReadyCheck:
+    """OK when every queue in `queues` is consumed by a live worker process (worker: "ingestion"
+    and "search", ADR-036; ocr-worker: "ocr")."""
 
     def check() -> CheckResult:
+        missing = set(queues)
         try:
             for key in client.scan_iter(match=f"{HEARTBEAT_PREFIX}*", count=100):
-                if _consumes(client.get(key), queue):
+                value = client.get(key)
+                missing = {q for q in missing if not _consumes(value, q)}
+                if not missing:
                     return CheckResult(True)
         except Exception:
             log.exception("readiness: worker heartbeat check failed")
             return CheckResult(False, "unknown")
-        return CheckResult(False, "no heartbeat")
+        if len(missing) == len(set(queues)):
+            return CheckResult(False, "no heartbeat")
+        return CheckResult(False, f"no heartbeat for queue {','.join(sorted(missing))}")
 
     return check
 

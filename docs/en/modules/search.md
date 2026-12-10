@@ -22,7 +22,7 @@ None of its own. Searching needs `documents.read`; seeing drafts needs `document
 
 - Subscribes to `document.version.extracted`: reads the parts through `ingestion.services.api.parts_of` and the metadata through `documents.services.api.index_metadata` and replaces all rows of that version in one transaction under an advisory lock (idempotent; the event is delivered at least once by the ingestion outbox and carries identifiers only, ADR-020). A failure leaves the event undelivered, so it is delivered again.
 - Worker start (`worker_startup`): indexes every extracted version that is indexable (the latest or the published one, ADR-036) and has no rows or stale metadata, and removes the rows of other versions, in one worker process only (session-level advisory lock; the others skip).
-- Subscribes to `document.published` and `document.metadata.changed` (web application): enqueues the actor `search.refresh_document` (queue `ingestion`), which indexes the indexable versions of the document (an older version from `ing_parts`, without a new extraction) and removes the rows of the others. A failed enqueue only logs a warning; the worker start and `search-check` find what is missing.
+- Subscribes to `document.published` and `document.metadata.changed` (web application): enqueues the actor `search.refresh_document` (queue `search`, consumed by the `worker` processes before waiting extractions), which indexes the indexable versions of the document (an older version from `ing_parts`, without a new extraction) and removes the rows of the others. A failed enqueue only logs a warning; the worker start and `search-check` find what is missing.
 - Publishes nothing.
 
 ## Public interface

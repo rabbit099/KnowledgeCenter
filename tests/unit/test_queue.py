@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
 
+import dramatiq
 import pytest
 from dramatiq.brokers.stub import StubBroker
 
@@ -82,6 +83,35 @@ def test_heartbeat_names_the_queues_and_ready_checks_each_queue() -> None:
     assert ocr_check().detail == "no heartbeat"
     _beat(client, {"ocr"}, 2)
     assert ocr_check().ok
+
+
+def test_worker_check_needs_every_queue_of_the_worker() -> None:
+    """ADR-036: the worker consumes "ingestion" and "search"; a worker that consumes only one of
+    them (the command of 0.5.x) is not ready, and /ready names the missing queue."""
+    client: Any = FakeRedis()
+    check = heartbeat_check(client, "ingestion", "search")
+    assert check().detail == "no heartbeat"
+    _beat(client, {"ingestion"}, 1)
+    assert check().detail == "no heartbeat for queue search"
+    _beat(client, {"ingestion", "search"}, 2)
+    assert check().ok
+    assert [v for v, _ in client.data.values()][-1] == "ingestion,search"
+
+
+def test_index_refresh_runs_before_waiting_extractions() -> None:
+    """search.refresh_document has its own queue and a priority value below the extraction
+    actors (Dramatiq runs the lowest value first among the prefetched messages)."""
+    from baza_wiedzy.modules.ingestion import tasks as ingestion_tasks
+    from baza_wiedzy.modules.search import tasks as search_tasks
+
+    refresh = search_tasks.refresh_document
+    assert refresh.queue_name == "search"
+    extraction = [
+        a
+        for a in vars(ingestion_tasks).values()
+        if isinstance(a, dramatiq.Actor) and a.queue_name == "ingestion"
+    ]
+    assert extraction and all(refresh.priority < a.priority for a in extraction)
 
 
 def test_heartbeat_of_an_older_worker_counts_for_every_queue() -> None:

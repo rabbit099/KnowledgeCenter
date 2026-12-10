@@ -14,9 +14,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 
 ### Changed
 - The search index holds only the latest and the published version of each document; rows of older versions are removed (their text stays in ingestion, so publishing one again needs no new extraction). After the upgrade the worker start removes such rows if any exist; `search-check` lists them as "indexed but no longer extracted or an older version".
-- After a publication or a title change the worker re-indexes the document (actor `search.refresh_document` on the `ingestion` queue): search results show the new version or title a few seconds later.
+- After a publication or a title change the worker re-indexes the document (actor `search.refresh_document` on its own queue `search`, taken before waiting extractions): search results show the new version or title a few seconds later.
 - Waiting OCR of a version that stops being the latest is stopped; `baza-wiedzy ocr --pending` skips versions that are neither the latest nor the published one.
 - `make perf` generates versions (about 20% of documents with 2–3) and measures the index clean-up.
+
+- The `worker` service consumes the queues `ingestion` and `search` (`docker-compose.yml`); `/ready` reports `worker` as not ready with `no heartbeat for queue search` until a worker with the new command runs. A refresh normally takes under a second and only a few seconds while the worker is busy; meanwhile a restored older version is not found by search.
 
 ### Database
 - `documents_0007`: `doc_versions.note`, `doc_documents.metadata_changed_at` (nullable, expand only; 0.5.x runs on the new schema). Heads: `core_0003`, `documents_0007`, `ingestion_0002`, `search_0003`. No reindex needed.
