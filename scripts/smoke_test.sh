@@ -486,7 +486,13 @@ if [ -z "$switched" ]; then
     exit 1
 fi
 echo "    search: version 2 found, version 1 no longer"
-expect "search index consistent" 0 "$(compose exec -T app baza-wiedzy search-check >/dev/null 2>&1; echo $?)"
+if compose exec -T app baza-wiedzy search-check >/dev/null 2>&1; then
+    echo "    search-check: index consistent"
+else
+    echo "FAILED: search-check reports differences after publishing version 2:"
+    compose exec -T app baza-wiedzy search-check || true
+    exit 1
+fi
 
 echo "==> Search phrases never reach a log (query string, Referer, HX-Current-URL, redirects)"
 PHRASE="tajnafraza$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
