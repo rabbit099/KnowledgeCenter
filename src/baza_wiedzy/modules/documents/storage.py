@@ -9,17 +9,27 @@ Deletion (Phase 5 stage C, ADR-038): an original is removed only together with i
 (hard delete); `remove` takes every file of a key (original and derived files) and is
 idempotent. Originals that no version refers to (a failed removal, a crash between storing a
 file and committing its version) are found by `original_keys` and storage-cleanup.
+
+Derived files (Phase 5 stage D, ADR-039): page previews of a PDF version in
+derived/<aa>/<bb>/<key>/page-NNNN.webp, keyed by the storage key of the version's original
+(one key per version). They are rendered into a temporary directory on the same volume and
+moved into place with one rename (`install_preview`), so a page set is complete or absent.
+`remove` takes them together with the original; directories that no version refers to are
+found by `derived_keys`.
 """
 
 from __future__ import annotations
 
 import os
+import shutil
 import time
 import uuid
 from pathlib import Path
 
 INCOMING = ".incoming"
 ORIGINALS = "originals"
+DERIVED = "derived"
+PAGE_NAME = "page-{:04d}.webp"
 
 
 class LocalStorage:
@@ -44,10 +54,26 @@ class LocalStorage:
         os.replace(incoming, target)  # atomic on the same file system
         return key
 
+    def derived_dir(self, key: str) -> Path:
+        uuid.UUID(hex=key)
+        return self.root / DERIVED / key[:2] / key[2:4] / key
+
+    def preview_page(self, key: str, number: int) -> Path:
+        """Page `number` (1-based) of the preview of a version."""
+        return self.derived_dir(key) / PAGE_NAME.format(number)
+
+    def install_preview(self, key: str, rendered: Path) -> None:
+        """Move a directory of rendered pages into place, replacing an older preview. The
+        caller holds the lock of the version row, so a deletion cannot run in between."""
+        target = self.derived_dir(key)
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
+        if target.exists():
+            shutil.rmtree(target)
+        os.replace(rendered, target)
+
     def paths_of(self, key: str) -> list[Path]:
-        """Every file stored for a key: the original and its derived files (none yet; previews
-        come in Phase 5 stage D and are added here, so deletion removes them too)."""
-        return [self.original_path(key)]
+        """Every file and directory stored for a key: the original and its derived files."""
+        return [self.original_path(key), self.derived_dir(key)]
 
     def remove(self, key: str) -> int:
         """Remove every file of a key; idempotent (a missing file is not an error). Returns the
@@ -55,8 +81,13 @@ class LocalStorage:
         removed = 0
         for path in self.paths_of(key):
             try:
-                path.unlink()
-                removed += 1
+                if path.is_dir():
+                    files = sum(1 for p in path.iterdir() if p.is_file())
+                    shutil.rmtree(path)
+                    removed += files
+                else:
+                    path.unlink()
+                    removed += 1
             except FileNotFoundError:
                 continue
         return removed
@@ -72,6 +103,22 @@ class LocalStorage:
             try:
                 uuid.UUID(hex=path.name)
                 if path.is_file() and path.stat().st_mtime < limit:
+                    keys.append(path.name)
+            except (ValueError, FileNotFoundError):
+                continue
+        return keys
+
+    def derived_keys(self, older_than_seconds: int) -> list[str]:
+        """Keys of derived directories older than the limit (for the orphan check)."""
+        root = self.root / DERIVED
+        if not root.is_dir():
+            return []
+        limit = time.time() - older_than_seconds
+        keys: list[str] = []
+        for path in root.glob("*/*/*"):
+            try:
+                uuid.UUID(hex=path.name)
+                if path.is_dir() and path.stat().st_mtime < limit:
                     keys.append(path.name)
             except (ValueError, FileNotFoundError):
                 continue

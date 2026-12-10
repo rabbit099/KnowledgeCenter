@@ -27,6 +27,25 @@ def _on_register(bus: EventBus, settings: Settings) -> None:
 
     bus.subscribe(DOCUMENT_VERSION_UPLOADED, enqueue_uploaded)
 
+    def enqueue_preview_after_upload(payload: Mapping[str, Any]) -> None:
+        """PREVIEW_AUTO (ADR-039): the job does nothing for a version that is not a PDF or not
+        "pending", so it is sent for every upload; a lost message is sent again at worker start."""
+        import logging
+
+        from baza_wiedzy.modules.ingestion.tasks import enqueue_preview
+
+        try:
+            enqueue_preview(payload["version_id"], settings)
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "preview: enqueue after upload failed: version=%s error=%s",
+                payload.get("version_id"),
+                type(exc).__name__,
+            )
+
+    if settings.preview_auto:
+        bus.subscribe(DOCUMENT_VERSION_UPLOADED, enqueue_preview_after_upload)
+
 
 manifest = ModuleManifest(
     name="ingestion",
@@ -39,6 +58,7 @@ manifest = ModuleManifest(
     tasks=(
         "baza_wiedzy.modules.ingestion.tasks:process_version",
         "baza_wiedzy.modules.ingestion.tasks:ocr_next",
+        "baza_wiedzy.modules.ingestion.tasks:render_preview",
     ),
     worker_startup=("baza_wiedzy.modules.ingestion.startup:on_worker_start",),
     on_register=_on_register,

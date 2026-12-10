@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: baza-wiedzy 0.0.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-10 10:14+0100\n"
+"POT-Creation-Date: 2026-12-10 13:19+0100\n"
 "PO-Revision-Date: 2026-11-12 11:27+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pl\n"
@@ -167,6 +167,9 @@ msgstr "Nowy dokument jest szkicem: widzisz go tylko ty i administratorzy."
 msgid "A newer version (%(new)s) waits for publication; readers see version %(pub)s."
 msgstr "Nowsza wersja (%(new)s) czeka na publikację; czytelnicy widzą wersję %(pub)s."
 
+msgid "A page of the PDF has an unusable size; download it to read it."
+msgstr "Strona pliku PDF ma nietypowy rozmiar; pobierz plik, aby go przeczytać."
+
 msgid "A role with this name already exists."
 msgstr "Rola o tej nazwie już istnieje."
 
@@ -249,6 +252,9 @@ msgstr "Autor"
 
 msgid "Back to my documents"
 msgstr "Powrót do moich dokumentów"
+
+msgid "Back to the document"
+msgstr "Powrót do dokumentu"
 
 msgid "Back to the list"
 msgstr "Powrót do listy"
@@ -633,6 +639,9 @@ msgstr "Nowe wersje, tytuł, opis, kategorie, archiwizacja i przywracanie cudzyc
 msgid "Next"
 msgstr "Następna"
 
+msgid "Next page"
+msgstr "Następna strona"
+
 msgid "No categories yet."
 msgstr "Nie ma jeszcze kategorii."
 
@@ -660,6 +669,9 @@ msgstr "Żaden wpis nie pasuje do filtra."
 
 msgid "No mappings."
 msgstr "Brak mapowań."
+
+msgid "No preview was prepared for this file. Download the original to read it."
+msgstr "Dla tego pliku nie przygotowano podglądu. Pobierz oryginał, aby go przeczytać."
 
 msgid "No roles match the filter."
 msgstr "Żadna rola nie pasuje do filtra."
@@ -769,6 +781,10 @@ msgid "Or unpublish the document first; then the version can be deleted on its o
 msgstr "Albo najpierw cofnij publikację dokumentu; wtedy wersję można usunąć bez wskazywania innej."
 
 #, python-format
+msgid "Page %(page)s"
+msgstr "Strona %(page)s"
+
+#, python-format
 msgid "Page %(page)s of %(pages)s"
 msgstr "Strona %(page)s z %(pages)s"
 
@@ -790,12 +806,21 @@ msgstr "polski"
 msgid "Possible duplicate: a file with identical content already exists in:"
 msgstr "Możliwy duplikat: plik o identycznej treści już istnieje w:"
 
+msgid "Preview"
+msgstr "Podgląd"
+
+msgid "Preview not available."
+msgstr "Podgląd niedostępny."
+
 #, python-format
 msgid "Preview: the first %(n)s characters."
 msgstr "Podgląd: pierwsze %(n)s znaków."
 
 msgid "Previous"
 msgstr "Poprzednia"
+
+msgid "Previous page"
+msgstr "Poprzednia strona"
 
 msgid "Process again"
 msgstr "Przetwórz ponownie"
@@ -852,11 +877,19 @@ msgstr ""
 "Rozpoznany automatycznie ze zeskanowanych stron: słowa, a zwłaszcza numery (NIP, numery kont i "
 "telefonów, daty), mogą zawierać błędy. Przed użyciem sprawdź je w oryginale."
 
+msgid "Reload"
+msgstr "Odśwież"
+
 msgid "Remove"
 msgstr "Usuń"
 
 msgid "Rename"
 msgstr "Zmień nazwę"
+
+msgid "Rendering the PDF needs more memory or time than allowed; download it to read it."
+msgstr ""
+"Przygotowanie podglądu wymaga więcej pamięci albo czasu, niż pozwalają limity; pobierz plik, aby "
+"go przeczytać."
 
 msgid "Request refused"
 msgstr "Żądanie odrzucone"
@@ -992,11 +1025,19 @@ msgstr ""
 msgid "The Admin role is missing; run the migrations."
 msgstr "Brak roli Administrator; uruchom migracje."
 
+msgid "The PDF could not be rendered (damaged or unusual file); download it to read it."
+msgstr ""
+"Nie udało się przygotować podglądu (plik uszkodzony albo nietypowy); pobierz plik, aby go "
+"przeczytać."
+
 msgid "The PDF has more pages than the allowed limit."
 msgstr "PDF ma więcej stron, niż pozwala limit."
 
 msgid "The PDF is password protected. Upload a copy without a password."
 msgstr "PDF jest zabezpieczony hasłem. Wgraj kopię bez hasła."
+
+msgid "The PDF is password protected; download it to read it."
+msgstr "Plik PDF jest chroniony hasłem; pobierz go, aby przeczytać."
 
 msgid ""
 "The account is linked to the Active Directory user with this name at their first login. Local "
@@ -1195,6 +1236,19 @@ msgstr ""
 #, python-format
 msgid "The permission %(code)s also requires %(required)s."
 msgstr "Uprawnienie %(code)s wymaga też %(required)s."
+
+msgid "The preview could not be prepared because of an internal error."
+msgstr "Nie udało się przygotować podglądu z powodu błędu wewnętrznego."
+
+msgid "The preview is being prepared."
+msgstr "Podgląd jest przygotowywany."
+
+msgid "The preview is being prepared. Reload the page in a moment."
+msgstr "Podgląd jest przygotowywany. Odśwież stronę za chwilę."
+
+#, python-format
+msgid "The preview shows only the first %(n)s pages. The rest is in the file to download."
+msgstr "Podgląd pokazuje tylko pierwsze %(n)s stron. Pozostałe są w pliku do pobrania."
 
 msgid "The query contains only very common words, which are not searched. Add a more specific word."
 msgstr ""

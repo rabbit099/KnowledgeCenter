@@ -521,6 +521,56 @@ def _reprocess(args: argparse.Namespace) -> int:
     return 0
 
 
+def _previews(args: argparse.Namespace) -> int:
+    """`previews --missing [--failed]` and `previews ID...` (Phase 5 stage D, ADR-039)."""
+    import uuid
+
+    from baza_wiedzy.modules.documents.services import api as documents
+    from baza_wiedzy.modules.ingestion.tasks import enqueue_preview
+
+    if bool(args.ids) == bool(args.missing):
+        raise _CliError("Give document or version IDs, or --missing (not both).")
+    rt = _cli_runtime()
+    try:
+        with rt.session_factory() as db:
+            if args.missing:
+                targets = documents.previews.missing(db, failed_too=args.failed)
+            else:
+                targets = []
+                for raw in args.ids:
+                    try:
+                        key = uuid.UUID(raw)
+                    except ValueError as exc:
+                        raise _CliError(f"Not an ID: {raw!r}.") from exc
+                    if db.get(documents.Version, key) is not None:
+                        targets.append(key)
+                        continue
+                    document = db.get(documents.Document, key)
+                    if document is None or document.latest_version_id is None:
+                        raise _CliError(f"No document or version with ID {raw}.")
+                    targets += [
+                        v
+                        for v in (document.latest_version_id, document.published_version_id)
+                        if v is not None
+                    ]
+        targets = list(dict.fromkeys(targets))
+        queued: list[uuid.UUID] = []
+        for start in range(0, len(targets), 500):
+            with rt.session_factory.begin() as db:
+                queued += documents.previews.request(
+                    db, targets[start : start + 500], failed_too=args.failed or bool(args.ids)
+                )
+        for version_id in queued:
+            enqueue_preview(version_id, rt.settings)
+        print(
+            f"Queued for preview: {len(queued)}; nothing to do (not a PDF, already done or "
+            f"waiting): {len(targets) - len(queued)}."
+        )
+    finally:
+        rt.close()
+    return 0
+
+
 def _ocr(args: argparse.Namespace) -> int:
     """`ocr --pending [--max-pages N]` and `ocr ID...` (Phase 4 stage B, ADR-033)."""
     import uuid
@@ -855,6 +905,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         "that attempt ignores the limit (audited, source cli_override)",
     )
     ocr.set_defaults(handler=_ocr)
+
+    previews = commands.add_parser(
+        "previews",
+        help="render page previews of PDF versions in the worker (queue preview)",
+    )
+    previews.add_argument(
+        "ids",
+        nargs="*",
+        metavar="ID",
+        help="document ID (its latest and published version) or version ID; failed ones again",
+    )
+    previews.add_argument(
+        "--missing",
+        action="store_true",
+        help="the latest and published PDF version of every document without a preview "
+        "(after an import, or after switching PREVIEW_AUTO on)",
+    )
+    previews.add_argument(
+        "--failed", action="store_true", help="with --missing: also failed and skipped ones"
+    )
+    previews.set_defaults(handler=_previews)
 
     events = commands.add_parser("events", help="event outbox of the ingestion module")
     events_commands = events.add_subparsers(dest="events_command", metavar="ACTION", required=True)

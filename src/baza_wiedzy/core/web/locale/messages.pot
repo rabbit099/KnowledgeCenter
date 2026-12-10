@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-10 10:14+0100\n"
+"POT-Creation-Date: 2026-12-10 13:19+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -145,6 +145,9 @@ msgstr ""
 msgid "A newer version (%(new)s) waits for publication; readers see version %(pub)s."
 msgstr ""
 
+msgid "A page of the PDF has an unusable size; download it to read it."
+msgstr ""
+
 msgid "A role with this name already exists."
 msgstr ""
 
@@ -222,6 +225,9 @@ msgid "Author"
 msgstr ""
 
 msgid "Back to my documents"
+msgstr ""
+
+msgid "Back to the document"
 msgstr ""
 
 msgid "Back to the list"
@@ -595,6 +601,9 @@ msgstr ""
 msgid "Next"
 msgstr ""
 
+msgid "Next page"
+msgstr ""
+
 msgid "No categories yet."
 msgstr ""
 
@@ -621,6 +630,9 @@ msgid "No entries match the filter."
 msgstr ""
 
 msgid "No mappings."
+msgstr ""
+
+msgid "No preview was prepared for this file. Download the original to read it."
 msgstr ""
 
 msgid "No roles match the filter."
@@ -730,6 +742,10 @@ msgid "Or unpublish the document first; then the version can be deleted on its o
 msgstr ""
 
 #, python-format
+msgid "Page %(page)s"
+msgstr ""
+
+#, python-format
 msgid "Page %(page)s of %(pages)s"
 msgstr ""
 
@@ -751,11 +767,20 @@ msgstr ""
 msgid "Possible duplicate: a file with identical content already exists in:"
 msgstr ""
 
+msgid "Preview"
+msgstr ""
+
+msgid "Preview not available."
+msgstr ""
+
 #, python-format
 msgid "Preview: the first %(n)s characters."
 msgstr ""
 
 msgid "Previous"
+msgstr ""
+
+msgid "Previous page"
 msgstr ""
 
 msgid "Process again"
@@ -807,10 +832,16 @@ msgid ""
 "and phone numbers, dates) may contain errors. Check them in the original before relying on them."
 msgstr ""
 
+msgid "Reload"
+msgstr ""
+
 msgid "Remove"
 msgstr ""
 
 msgid "Rename"
+msgstr ""
+
+msgid "Rendering the PDF needs more memory or time than allowed; download it to read it."
 msgstr ""
 
 msgid "Request refused"
@@ -942,10 +973,16 @@ msgstr ""
 msgid "The Admin role is missing; run the migrations."
 msgstr ""
 
+msgid "The PDF could not be rendered (damaged or unusual file); download it to read it."
+msgstr ""
+
 msgid "The PDF has more pages than the allowed limit."
 msgstr ""
 
 msgid "The PDF is password protected. Upload a copy without a password."
+msgstr ""
+
+msgid "The PDF is password protected; download it to read it."
 msgstr ""
 
 msgid ""
@@ -1112,6 +1149,19 @@ msgstr ""
 
 #, python-format
 msgid "The permission %(code)s also requires %(required)s."
+msgstr ""
+
+msgid "The preview could not be prepared because of an internal error."
+msgstr ""
+
+msgid "The preview is being prepared."
+msgstr ""
+
+msgid "The preview is being prepared. Reload the page in a moment."
+msgstr ""
+
+#, python-format
+msgid "The preview shows only the first %(n)s pages. The rest is in the file to download."
 msgstr ""
 
 msgid "The query contains only very common words, which are not searched. Add a more specific word."

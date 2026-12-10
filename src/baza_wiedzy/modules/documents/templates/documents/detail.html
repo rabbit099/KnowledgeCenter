@@ -51,6 +51,11 @@
 </dl>
 <div class="actions document-actions">
   <a class="button" href="/documents/{{ document.id }}/download" rel="nofollow">{{ _("Download the original") }}</a>
+  {% if version.kind == "pdf" %}
+    {% if version.preview_status == "ready" %}<a class="button" href="/documents/{{ document.id }}/versions/{{ version.id }}/preview">{{ _("Preview") }}</a>
+    {% elif version.preview_status == "pending" %}<span class="muted">{{ _("The preview is being prepared.") }}</span>
+    {% elif version.preview_status in ("failed", "skipped") %}<span class="muted">{{ _("Preview not available.") }}</span>{% endif %}
+  {% endif %}
   {% set action_labels = {"publish": _("Publish"), "unpublish": _("Unpublish"), "archive": _("Archive"), "restore": _("Restore")} %}
   {% for action in actions %}
   <form method="post" action="/documents/{{ document.id }}/lifecycle" class="inline">
@@ -77,6 +82,7 @@
       <td>{{ v.note or "" }}</td>
       <td>
         <a href="/documents/{{ document.id }}/versions/{{ v.id }}/download" rel="nofollow">{{ _("Download") }}</a>
+        {% if v.kind == "pdf" and v.preview_status == "ready" %}<a href="/documents/{{ document.id }}/versions/{{ v.id }}/preview">{{ _("Preview") }}</a>{% endif %}
         {% if v.id in publishable %}
         <form method="post" action="/documents/{{ document.id }}/lifecycle" class="inline">
           {{ csrf() }}

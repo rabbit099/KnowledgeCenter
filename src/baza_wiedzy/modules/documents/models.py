@@ -133,6 +133,9 @@ class Version(Base):
             "ocr_requested_at",
             postgresql_where=text("ocr_status = 'queued'"),
         ),
+        CheckConstraint(
+            "preview_status IN ('pending', 'ready', 'failed', 'skipped')", name="preview_status"
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -171,6 +174,11 @@ class Version(Base):
         Boolean, nullable=False, server_default=text("false")
     )
     note: Mapped[str | None] = mapped_column(Text)  # "what changed", typed with the version
+    # Page previews of a PDF (Phase 5 stage D, ADR-039): NULL = none asked for.
+    preview_status: Mapped[str | None] = mapped_column(Text)
+    preview_pages: Mapped[int | None] = mapped_column(Integer)
+    preview_truncated: Mapped[bool | None] = mapped_column(Boolean)
+    preview_error: Mapped[str | None] = mapped_column(Text)  # English gettext id
 
 
 class EmailMetadata(Base):

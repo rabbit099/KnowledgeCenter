@@ -17,14 +17,14 @@ from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from baza_wiedzy.core.audit.service import Actor
+from baza_wiedzy.core.audit.service import Actor, record
 from baza_wiedzy.core.auth.deps import Db, require_any_permission, require_permission, require_user
 from baza_wiedzy.core.auth.routes import client_ip
 from baza_wiedzy.core.db.models import User
@@ -284,6 +284,7 @@ async def _upload_one(
                 actor=actor,
                 raw_filename=raw_name,
                 title=title,
+                preview_auto=request.app.state.settings.preview_auto,
                 ip=client_ip(request),
             )
             db.commit()
@@ -364,6 +365,7 @@ def decide_duplicate(
                         document_id=uuid.UUID(entry["target"]),
                         raw_filename=entry["name"],
                         note=entry.get("note", ""),
+                        preview_auto=request.app.state.settings.preview_auto,
                         ip=client_ip(request),
                     )
                     db.commit()
@@ -388,6 +390,7 @@ def decide_duplicate(
                         actor=Actor(user.id, user.username),
                         raw_filename=entry["name"],
                         title=entry.get("title", ""),
+                        preview_auto=request.app.state.settings.preview_auto,
                         ip=client_ip(request),
                     )
                     db.commit()
@@ -624,6 +627,7 @@ async def upload_version(request: Request, db: Db, user: AnyUser, document_id: s
                 document_id=key,
                 raw_filename=raw_name,
                 note=note,
+                preview_auto=request.app.state.settings.preview_auto,
                 ip=client_ip(request),
             )
             db.commit()
@@ -895,3 +899,90 @@ def document_delete(
         )
     deletion.purge(db, get_storage(request.app.state), result.storage_keys)
     return RedirectResponse("/documents?done=deleted", status_code=303)
+
+
+# --- page previews of PDF versions (Phase 5 stage D, ADR-039) --------------------------------
+
+PREVIEW_HEADERS = {
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'none'; sandbox",
+    "cache-control": "private, no-store",
+}
+
+
+def _previewed(
+    db: Db, user: CurrentUser, document_id: str, version_id: str
+) -> tuple[api.Document, api.Version]:
+    """The document and a version of it this user may open: the same rule as the download
+    (visibility in SQL; another version than the current one only with the history)."""
+    document = _visible(db, user, document_id)
+    version = db.get(api.Version, _document_key(version_id))
+    if (
+        version is None
+        or version.document_id != document.id
+        or not versions.version_allowed(user, document, version)
+    ):
+        raise HTTPException(status_code=404)
+    return document, version
+
+
+@router.get("/{document_id}/versions/{version_id}/preview", include_in_schema=False)
+def version_preview(
+    request: Request,
+    db: Db,
+    user: AnyUser,
+    document_id: str,
+    version_id: str,
+    page: str = "",
+) -> Response:
+    """The preview page. Opening it (no `page` parameter: the link on the document page) is
+    audited once as document.preview; moving between pages (links with `page`) is not."""
+    document, version = _previewed(db, user, document_id, version_id)
+    if version.kind != "pdf":
+        raise HTTPException(status_code=404)
+    ready = version.preview_status == "ready" and bool(version.preview_pages)
+    number = 1
+    if page:
+        try:
+            number = int(page)
+        except ValueError:
+            number = 1
+    number = min(max(1, number), version.preview_pages or 1)
+    if not page and ready:
+        record(
+            db,
+            "document.preview",
+            Actor(user.id, user.username),
+            entity_type="document",
+            entity_id=document.id,
+            ip=client_ip(request),
+            details={"version_id": str(version.id), "version_no": version.version_no},
+        )
+        db.commit()
+        log.info("document preview opened: document=%s version=%s", document.id, version.id)
+    context = {
+        "document": document,
+        "version": version,
+        "ready": ready,
+        "number": number,
+        "is_current": version.id == document.current_version_id(),
+        "auto": request.app.state.settings.preview_auto,
+    }
+    response = _render(request, "documents/preview.html", context)
+    response.headers["cache-control"] = "private, no-store"
+    return response
+
+
+@router.get("/{document_id}/versions/{version_id}/preview/{number}", include_in_schema=False)
+def version_preview_page(
+    request: Request, db: Db, user: AnyUser, document_id: str, version_id: str, number: int
+) -> Response:
+    """One page image (WebP). Not audited (the opening of the preview is)."""
+    _document, version = _previewed(db, user, document_id, version_id)
+    if version.preview_status != "ready" or not 1 <= number <= (version.preview_pages or 0):
+        raise HTTPException(status_code=404)
+    path = get_storage(request.app.state).preview_page(version.storage_key, number)
+    if not path.is_file():
+        log.error("preview page missing: version=%s page=%s", version.id, number)
+        raise HTTPException(status_code=404)
+    return FileResponse(path, media_type="image/webp", headers=PREVIEW_HEADERS)

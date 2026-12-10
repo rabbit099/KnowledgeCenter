@@ -104,3 +104,4 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .category-filter legend, .category-filter p { flex-basis: 100%; }
 .danger, button.danger, a.button.danger { background: #a4262c; border-color: #a4262c; color: #fff; }
 .duplicate-group { border: 1px solid #ccc; border-radius: 4px; padding: 0.5rem 1rem; margin: 1rem 0; }
+.preview-page img { max-width: 100%; height: auto; border: 1px solid #ccc; background: #fff; }

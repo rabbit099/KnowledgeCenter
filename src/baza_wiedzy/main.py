@@ -90,9 +90,13 @@ def create_app(settings: Settings | None = None, *, setup_logging: bool = True) 
         "database": health.database_check(engine),
         "redis": health.redis_check(redis_client),
         "schema": schema_check(engine, settings),
-        # The worker consumes "ingestion" and, with search enabled, "search" (ADR-036).
+        # The worker consumes "ingestion", "preview" (ADR-039) and, with search enabled,
+        # "search" (ADR-036).
         "worker": heartbeat_check(
-            redis_client, "ingestion", *(("search",) if "search" in registry else ())
+            redis_client,
+            "ingestion",
+            "preview",
+            *(("search",) if "search" in registry else ()),
         ),
     }
     if "ingestion" in registry and settings.ocr_enabled:

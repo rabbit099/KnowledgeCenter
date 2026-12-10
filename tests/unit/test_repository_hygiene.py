@@ -69,7 +69,7 @@ def test_production_compose_runs_ocr_worker_with_limits_and_a_healthcheck() -> N
     worker, ocr = services["worker"], services["ocr-worker"]
     assert ocr["image"] == worker["image"] and "-worker:" in ocr["image"]
     assert ocr["command"][-2:] == ["--queues", "ocr"]
-    assert worker["command"][-3:] == ["--queues", "ingestion", "search"]
+    assert worker["command"][-4:] == ["--queues", "ingestion", "search", "preview"]
     assert ocr["networks"] == ["backend"]
     limits = ocr["deploy"]["resources"]["limits"]
     assert limits["memory"] == "${OCR_MEMORY_LIMIT:-2g}" and limits["cpus"] == "${OCR_CPUS:-2}"

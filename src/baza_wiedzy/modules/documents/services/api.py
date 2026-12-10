@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from baza_wiedzy.core.db.models import User
 from baza_wiedzy.core.permissions.service import CurrentUser
 from baza_wiedzy.core.web.pagination import Page
+from baza_wiedzy.modules.documents import previews
 from baza_wiedzy.modules.documents.categories import NONE as NO_CATEGORY
 from baza_wiedzy.modules.documents.categories import (
     all_categories,
@@ -133,6 +134,7 @@ __all__ = [
     "fail_ocr",
     "finish",
     "finish_ocr",
+    "finish_preview",
     "get_visible_document",
     "get_visible_version",
     "ids_with_status",
@@ -144,6 +146,7 @@ __all__ = [
     "ocr_candidates",
     "ocr_still_running",
     "original_path",
+    "previews",
     "recover_ocr",
     "recover_stuck",
     "request_ocr",
@@ -271,6 +274,22 @@ def can_reprocess(user: CurrentUser, document: Document) -> bool:
 
 def email_metadata_of(db: Session, version_id: uuid.UUID) -> EmailMetadata | None:
     return db.get(EmailMetadata, version_id)
+
+
+def finish_preview(
+    db: Session,
+    storage_dir: str | Path,
+    version_id: uuid.UUID,
+    rendered: Path,
+    *,
+    pages: int,
+    truncated: bool,
+) -> bool:
+    """Install rendered preview pages under the lock of the version (ADR-039); False when the
+    version is gone or no longer pending (the caller removes `rendered`)."""
+    return previews.finish(
+        db, LocalStorage(storage_dir), version_id, rendered, pages=pages, truncated=truncated
+    )
 
 
 def original_path(storage_dir: str | Path, storage_key: str) -> Path:

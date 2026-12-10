@@ -297,9 +297,14 @@ def purge_pending(db: Session, storage: LocalStorage) -> tuple[int, int]:
 def unreferenced(
     db: Session, storage: LocalStorage, older_than_seconds: int
 ) -> tuple[list[str], int]:
-    """Originals older than the limit that no version refers to and that are not waiting in
-    doc_file_deletions; and the number of originals looked at."""
-    keys = storage.original_keys(older_than_seconds)
+    """Originals and preview directories older than the limit that no version refers to and
+    that are not waiting in doc_file_deletions; and the number of keys looked at."""
+    # Originals and preview directories (ADR-039); one key covers both.
+    keys = list(
+        dict.fromkeys(
+            storage.original_keys(older_than_seconds) + storage.derived_keys(older_than_seconds)
+        )
+    )
     orphans: list[str] = []
     for start in range(0, len(keys), 1000):
         chunk = keys[start : start + 1000]

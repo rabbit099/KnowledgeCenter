@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEFAULT_MODULES = ("documents", "ingestion", "search")
@@ -110,6 +110,12 @@ class Settings(BaseSettings):
     ocr_max_image_mpixels: int = 200
     # Confidence above which a sideways or upside-down page is turned before OCR.
     ocr_rotate_threshold: float = 5.0
+    # Page previews of PDF versions (Phase 5 stage D, ADR-039), rendered in the worker (queue
+    # "preview"): automatically after an upload, or with `baza-wiedzy previews --missing`.
+    preview_auto: bool = True
+    preview_max_pages: int = Field(default=30, ge=1, le=200)
+    preview_timeout_seconds: int = Field(default=120, ge=10)
+    preview_memory_mb: int = Field(default=1024, ge=256)
     # Parts with fewer letters than this get language "unknown" instead of a guess.
     language_min_letters: int = 40
     # Delivered events are kept this long in ing_outbox (diagnostics), then removed.

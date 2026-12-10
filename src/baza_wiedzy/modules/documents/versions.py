@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 from baza_wiedzy.core.audit.service import Actor, record
 from baza_wiedzy.core.permissions.service import CurrentUser
 from baza_wiedzy.core.web.i18n import N_
-from baza_wiedzy.modules.documents import processing
+from baza_wiedzy.modules.documents import previews, processing
 from baza_wiedzy.modules.documents.filetypes import UnsupportedFile
 from baza_wiedzy.modules.documents.models import (
     OCR_QUEUED,
@@ -144,6 +144,7 @@ def create_version(
     raw_filename: str,
     note: str,
     ip: str | None,
+    preview_auto: bool = False,
 ) -> NewVersion:
     """Store the file as the next version of a document (the caller commits)."""
     document = locked_document(db, user, document_id)
@@ -172,6 +173,7 @@ def create_version(
         storage_key=key,
         uploaded_by=user.id,
         note=clean_note,
+        preview_status=previews.initial_status(kind, preview_auto),
     )
     db.add(version)
     db.flush()
