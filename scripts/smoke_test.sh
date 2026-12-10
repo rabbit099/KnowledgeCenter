@@ -14,6 +14,8 @@
 #      upload a second version of it (not searched until published), publish version 2 and
 #      wait until search finds only its text (search.refresh_document in the worker),
 #      create a category, assign it to the TXT, find it with the category filter and facet,
+#      the preview of the PDF (rendered by the worker, page image with private headers, one
+#      audit entry, no file name in the logs),
 #      upload version 3 and delete it permanently (404, file gone from the disk, one audit
 #      entry without title or file name, search-check clean, file name in no log),
 #      send a unique "search phrase" to the search page and in
@@ -281,6 +283,33 @@ out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(o
 open(sys.argv[1], "wb").write(out)
 PY
 upload_and_wait "$SAMPLE_PDF" smoke.pdf application/pdf
+PDF_DOC="$LAST_DOC"
+
+echo "==> Page preview of the PDF (ADR-039): rendered by the worker, served with private headers"
+PREVIEW=""
+for _ in $(seq 60); do
+    PREVIEW="$(curl -sk -c "$JAR" -b "$JAR" "$BASE$PDF_DOC" | sed -n 's|.*href="\(/documents/[0-9a-f-]*/versions/[0-9a-f-]*/preview\)".*|\1|p' | head -n 1)"
+    [ -n "$PREVIEW" ] && break
+    sleep 2
+done
+[ -n "$PREVIEW" ] || { echo "FAILED: the preview of the PDF is not ready after 2 minutes"; exit 1; }
+expect "preview page" 200 "$(status "$BASE$PREVIEW")"
+expect "next preview page (navigation, not audited)" 200 "$(status "$BASE$PREVIEW?page=1")"
+IMAGE_HEADERS="$(mktemp)"
+IMAGE="$(mktemp)"
+expect "preview image of page 1" 200 "$(curl -sk -c "$JAR" -b "$JAR" -D "$IMAGE_HEADERS" -o "$IMAGE" -w '%{http_code}' "$BASE$PREVIEW/1")"
+for wanted in "content-type: image/webp" "cache-control: private, no-store" "x-content-type-options: nosniff"; do
+    tr -d '\r' < "$IMAGE_HEADERS" | grep -i "^$wanted\$" >/dev/null || { echo "FAILED: preview header missing: $wanted"; exit 1; }
+done
+[ "$(head -c 4 "$IMAGE")" = "RIFF" ] || { echo "FAILED: the preview page is not a WebP image"; exit 1; }
+expect "preview page beyond the last" 404 "$(status "$BASE$PREVIEW/99")"
+rm -f "$IMAGE_HEADERS" "$IMAGE"
+OPENED="$(compose exec -T db psql -U postgres -d "${APP_DB_NAME:-baza_wiedzy}" -tAc "SELECT count(*) FROM audit_log WHERE action = 'document.preview' AND entity_id = '${PDF_DOC#/documents/}'" | tr -d '[:space:]')"
+[ "$OPENED" = "1" ] || { echo "FAILED: expected one audit entry document.preview, found $OPENED"; exit 1; }
+if compose logs --no-color proxy app worker 2>&1 | grep -F "smoke.pdf" >/dev/null; then
+    echo "FAILED: the file name of the PDF appears in a container log"; exit 1
+fi
+echo "    headers private, no-store, nosniff; one document.preview in the audit; no file name in logs"
 
 echo "==> OCR: a scanned PDF (image only, made in the worker image) is recognised"
 SAMPLE_SCAN="$(mktemp)"
@@ -615,5 +644,5 @@ echo "    proxy, app, worker, ocr-worker, db logs: no search phrase; proxy log: 
 expect "logout" 303 "$(status -X POST "$BASE/logout" --data-urlencode "csrf_token=$(token /)")"
 expect "admin panel after logout" 303 "$(status "$BASE/admin/users")"
 rm -f "$JAR"
-echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, category filter and facet, hard deletion of a version, no search phrase in logs, logout"
+echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, category filter and facet, hard deletion of a version, PDF preview, no search phrase in logs, logout"
 exit 0

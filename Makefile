@@ -149,6 +149,20 @@ perf-ocr: ## OCR speed, memory, quality on synthetic scans (manual, minutes): ma
 			-c '$(PERF_OCR_CMD) --tessdata /tessdata-best --label "best (tessdata_best 4.1.0)"' | tee -a "$$out"; \
 	fi; echo "Results: $$out (not committed)"
 
+.PHONY: perf-preview
+DOCS ?= 40
+PERF_PREVIEW_CMD = cp -r /repo /tmp/w && cd /tmp/w && uv sync --frozen --all-extras --quiet && \
+	PYTHONPATH=/tmp/w/tests uv run --frozen --no-sync python scripts/perf_preview.py --docs $(DOCS)
+perf-preview: ## Page preview time and disk on synthetic PDFs (manual, minutes): make perf-preview DOCS=40
+	@command -v docker >/dev/null 2>&1 || { echo "Docker is not installed or not in PATH; this command needs it."; exit 1; }
+	docker compose -f docker-compose.test.yml build tests
+	mkdir -p perf-results
+	@out="perf-results/preview-$$(date +%Y%m%d-%H%M%S).txt"; \
+	docker run --rm --cpus 1 --memory 2g -v baza-wiedzy-perf-uv:/root/.cache/uv \
+		-v "$(CURDIR):/repo:ro" -e UV_PROJECT_ENVIRONMENT=/venv --entrypoint sh \
+		baza-wiedzy-worker:test -c '$(PERF_PREVIEW_CMD)' | tee "$$out"; \
+	echo "Results: $$out (not committed)"
+
 .PHONY: test-db
 test-db: ## Integration and golden search tests in Docker (throwaway DB, no host ports)
 	@command -v docker >/dev/null 2>&1 || { echo "Docker is not installed or not in PATH; this command needs it."; exit 1; }
