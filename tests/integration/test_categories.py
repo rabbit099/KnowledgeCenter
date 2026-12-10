@@ -305,6 +305,28 @@ def test_admin_page_create_rename_delete_with_audit_and_cascade(
 
 
 @pytest.mark.parametrize(
+    ("who", "admin_area"),
+    [("reader", False), ("owner", False), ("admin", True), ("manager", True)],
+)
+def test_administration_link_and_page_only_for_admin_menu_permissions(
+    clients: dict[str, TestClient], who: str, admin_area: bool
+) -> None:
+    """A Reader (and a Publisher) sees no "Administracja" link and gets 403 on /admin; a role
+    with only categories.manage sees the link and lands on "Kategorie"."""
+    c = clients[who]
+    home = c.get("/").text
+    assert ('<a href="/admin">' in home) is admin_area
+    response = c.get("/admin", follow_redirects=False)
+    if admin_area:
+        assert response.status_code == 303
+    else:
+        assert response.status_code == 403
+        assert "/admin/" not in c.get("/search").text
+    if who == "manager":
+        assert response.headers["location"] == "/admin/categories"
+
+
+@pytest.mark.parametrize(
     ("who", "manage"),
     [("reader", False), ("owner", False), ("edit_any", False), ("admin", True), ("manager", True)],
 )
