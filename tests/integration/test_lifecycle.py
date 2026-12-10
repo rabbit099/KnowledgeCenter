@@ -47,6 +47,7 @@ def app(migrated: Settings) -> Iterator[FastAPI]:
         app.state.published_events = []
         app.state.events.subscribe(DOCUMENT_PUBLISHED, app.state.published_events.append)
         yield app
+        app.state.engine.dispose()  # free the connections for the next modules
 
 
 CUSTOM = {

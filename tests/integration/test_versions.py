@@ -66,6 +66,7 @@ def app(migrated: Settings) -> Iterator[FastAPI]:
                 event, lambda p, e=event: app.state.events_seen.append((e, dict(p)))
             )
         yield app
+        app.state.engine.dispose()  # free the connections for the next modules
 
 
 @pytest.fixture(scope="module")
