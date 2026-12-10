@@ -46,6 +46,21 @@ def _utc_start(day: date | None) -> datetime | None:
     return datetime.combine(day, time.min, WARSAW) if day else None
 
 
+def _categories(values: list[str], existing: set[uuid.UUID]) -> tuple[tuple[uuid.UUID, ...], bool]:
+    """(chosen categories, "without a category"). Unknown ids are ignored. "Without a category"
+    cannot be combined with categories: when both are sent, the categories win (ADR-037)."""
+    chosen: list[uuid.UUID] = []
+    for value in values:
+        try:
+            key = uuid.UUID(value)
+        except ValueError:
+            continue
+        if key in existing and key not in chosen:
+            chosen.append(key)
+    uncategorised = not chosen and documents.NO_CATEGORY in values
+    return tuple(chosen), uncategorised
+
+
 def may_see_archived(user: CurrentUser) -> bool:
     """Who gets the "show archived" filter: owners who can archive, and documents.edit_any."""
     return user.can("documents.edit_any") or user.can("documents.publish")
@@ -65,8 +80,11 @@ def search_page(
     archived: str = "",
     sort: str = "relevance",
     page: str = "1",
+    category: Annotated[list[str] | None, Query()] = None,
 ) -> Response:
     settings = request.app.state.settings
+    all_categories = documents.all_categories(db)
+    chosen, uncategorised = _categories(category or [], {c.id for c in all_categories})
     kinds = tuple(k for k in (kind or []) if k in documents.KIND_GROUPS)
     language = lang if lang in LANGUAGES else None
     show_authors = documents.can_see_authors(user)
@@ -90,6 +108,7 @@ def search_page(
         "to": day_to.isoformat() if day_to else "",
         "archived": "1" if show_archived else "",
         "sort": sort,
+        "category": [str(c) for c in chosen] or ([documents.NO_CATEGORY] if uncategorised else []),
     }
     context: dict[str, Any] = {
         "filters": filters,
@@ -101,6 +120,9 @@ def search_page(
         "result": None,
         "problem": None,
         "max_query": settings.search_max_query_chars,
+        "categories": all_categories,
+        "no_category": documents.NO_CATEGORY,
+        "facet": [],
     }
     if q.strip():
         search = SearchRequest(
@@ -113,6 +135,8 @@ def search_page(
             include_archived=show_archived,
             sort=sort,
             page=page_no,
+            categories=chosen,
+            uncategorised=uncategorised,
         )
         try:
             context["result"] = PostgresBackend(settings).search(db, user, search)
@@ -124,11 +148,24 @@ def search_page(
                 {},
             )
 
-    def page_url(number: int) -> str:
-        pairs = [(k, v) for k, v in filters.items() if v and k != "kind"]
-        pairs += [("kind", k) for k in filters["kind"]]
+    lists = ("kind", "category")
+
+    def page_url(number: int, **changes: Any) -> str:
+        current = {**filters, **changes}
+        pairs = [(k, v) for k, v in current.items() if v and k not in lists]
+        pairs += [(k, v) for k in lists for v in current[k]]
         return "/search?" + urlencode([*pairs, ("page", str(number))])
 
+    result = context["result"]
+    if result is not None and result.facets:
+        # Every category present in the results, Polish order, then "without a category".
+        context["facet"] = [
+            (str(c.id), c.name, result.facets[str(c.id)])
+            for c in all_categories
+            if str(c.id) in result.facets
+        ]
+        if documents.NO_CATEGORY in result.facets:
+            context["facet"].append((documents.NO_CATEGORY, None, result.facets["none"]))
     context["page_url"] = page_url
     templates: Jinja2Templates = request.app.state.templates
     return templates.TemplateResponse(request, "search/search.html", context)
