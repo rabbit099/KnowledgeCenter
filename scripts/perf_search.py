@@ -13,9 +13,10 @@ a volume). Steps, each timed and written to perf-results/perf-<N>.md and .json:
    tsvector columns themselves;
 4. queries (selective, typical, broad, phrase, exclusion, identifiers, typo, filters, sort by
    date, categories: 12 categories, 1-3 on about 90% of the documents; every search also
-   computes the category facet) as a Reader and as Admin: p50/p95/max of the whole backend
-   call (ranking, count, facet, headlines, details), warm cache; EXPLAIN (ANALYZE, BUFFERS)
-   of the main statement for three of them;
+   computes the category facet; about 3% of the documents are duplicates in groups of 2-4,
+   measured with the admin report "Duplikaty") as a Reader and as Admin: p50/p95/max of the
+   whole backend call (ranking, count, facet, headlines, details), warm cache;
+   EXPLAIN (ANALYZE, BUFFERS) of the main statement for three of them;
 5. 10 concurrent searches (threads, own connections): p50/p95 and searches per second;
 6. evaluation of a Hunspell dictionary without diacritics (pl_unaccent, files made by the
    `dict` service of docker-compose.perf.yml): memory per connection, extra space, collisions
@@ -51,6 +52,7 @@ from baza_wiedzy.core.config import Settings
 from baza_wiedzy.core.db.migrate import upgrade
 from baza_wiedzy.core.db.session import make_engine, make_session_factory
 from baza_wiedzy.core.permissions.service import CurrentUser
+from baza_wiedzy.modules.documents import duplicates
 from baza_wiedzy.modules.search import indexer
 from baza_wiedzy.modules.search.backend import SearchRequest
 from baza_wiedzy.modules.search.postgres import PostgresBackend
@@ -144,6 +146,8 @@ class Corpus:
     categories: int = 0  # Phase 5 stage B: categories and their assignments
     assignments: int = 0
     uncategorised: int = 0
+    duplicate_groups: int = 0  # Phase 5 stage C: documents whose latest versions share a sha256
+    duplicate_documents: int = 0
 
 
 def nip(rng: random.Random) -> str:
@@ -177,7 +181,19 @@ def generate(conn: psycopg.Connection[Any], n: int, seed: int = 20261118) -> Cor
 
         buf.write("\t".join(fmt(v) for v in values) + "\n")
 
+    # Duplicates (stage C): about 3% of the documents, in groups of 2-4, share the content of
+    # their latest version. Own generator, so the rest of the corpus stays as before.
+    dup_rng = random.Random(seed + 1)
+    dup_sha, dup_left = "", 0
     for i in range(n):
+        if dup_left == 0 and dup_rng.random() < 0.0105:
+            size = dup_rng.choice((2, 2, 3, 4))
+            dup_sha, dup_left = f"{dup_rng.getrandbits(256):064x}", size
+            corpus.duplicate_groups += 1
+        group_sha = dup_sha if dup_left else ""
+        if dup_left:
+            dup_left -= 1
+            corpus.duplicate_documents += 1
         doc_id = uuid.uuid4()
         english = rng.random() < 0.2
         vocab = en if english else pl
@@ -213,7 +229,9 @@ def generate(conn: psycopg.Connection[Any], n: int, seed: int = 20261118) -> Cor
                 kind,
                 f"{title_words[:40]}-{i}.{kind}",
                 1000 + i,
-                f"{i:060x}{version_no:04x}",
+                group_sha
+                if group_sha and version_no == n_versions
+                else f"{i:060x}{version_no:04x}",
                 uuid.uuid4().hex,
                 owner,
                 when,
@@ -413,6 +431,43 @@ def cleanup(factory: Any, sample: int = 200) -> dict[str, Any]:
         "remove_orphans_ms": round(remove_s * 1000, 1),
         "index_ok_after": after.ok,
     }
+
+
+def duplicate_report(factory: Any, reps: int) -> dict[str, Any]:
+    """The admin report "Duplikaty" (stage C, ADR-038): first page, a deeper page, with the
+    archived documents; plus whether the member lookup uses ix_doc_versions_sha256."""
+    out: dict[str, Any] = {}
+    with factory() as db:
+        pages = duplicates.report(db, ADMIN).pages
+    for label, page, archived in (
+        ("page 1", 1, False),
+        ("deeper page", max(1, pages // 2), False),
+        ("page 1, archived too", 1, True),
+    ):
+        times: list[float] = []
+        groups = 0
+        for rep in range(reps + 1):
+            with factory() as db:
+                started = time.perf_counter()
+                report = duplicates.report(db, ADMIN, include_archived=archived, page=page)
+                elapsed = time.perf_counter() - started
+            if rep:
+                times.append(elapsed)
+            groups = report.total
+        out[label] = {**summary(times), "groups": groups}
+    with factory() as db:
+        sha = db.scalar(
+            text("SELECT sha256 FROM doc_versions GROUP BY sha256 HAVING count(*) > 1 LIMIT 1")
+        )
+        plan = "\n".join(
+            row[0]
+            for row in db.execute(
+                text("EXPLAIN SELECT document_id FROM doc_versions WHERE sha256 = :s"), {"s": sha}
+            )
+        )
+    out["sha256_index_used"] = "ix_doc_versions_sha256" in plan
+    out["pages"] = pages
+    return out
 
 
 def mb(value: int | None) -> float:
@@ -791,7 +846,9 @@ def markdown(result: dict[str, Any]) -> str:
         f"{c['drafts']} drafts, {c['emails']} e-mails, {c['versions']} versions "
         f"({c['waiting']} published documents with a newer version waiting), "
         f"{c.get('categories', 0)} categories with {c.get('assignments', 0)} assignments "
-        f"({c.get('uncategorised', 0)} documents without a category). "
+        f"({c.get('uncategorised', 0)} documents without a category), "
+        f"{c.get('duplicate_documents', 0)} documents in {c.get('duplicate_groups', 0)} "
+        f"duplicate groups. "
         f"Every query also computes the category facet. "
         f"Hardware: {result['hardware']}.",
         "",
@@ -841,6 +898,21 @@ def markdown(result: dict[str, Any]) -> str:
         f"max {allq['max_ms']} ms.",
         "",
     ]
+    dr = result.get("duplicates")
+    if dr:
+        lines += ["## Duplicate report (admin, ms)", "", "| Page | p50 | p95 | max | groups |",
+                  "|---|---|---|---|---|"]  # fmt: skip
+        for label in ("page 1", "deeper page", "page 1, archived too"):
+            s = dr[label]
+            lines.append(
+                f"| {label} | {s['p50_ms']} | {s['p95_ms']} | {s['max_ms']} | {s['groups']} |"
+            )
+        lines += [
+            "",
+            f"{dr['pages']} pages; member lookup uses ix_doc_versions_sha256: "
+            f"{dr['sha256_index_used']}.",
+            "",
+        ]
     lines += ["## 10 concurrent searches", ""]
     for label, key in (
         ("new connections (first use loads the dictionary)", "concurrent_cold"),
@@ -917,6 +989,8 @@ def main() -> int:
     cases = queries(corpus.samples)
     result["queries"], every = run_queries(factory, backend, args.reps, cases)
     result["all_queries"] = summary(every)
+    print("==> duplicate report", flush=True)
+    result["duplicates"] = duplicate_report(factory, args.reps)
     print("==> EXPLAIN", flush=True)
     result["explain"] = {
         label: explain(engine, factory, backend, q)
