@@ -153,10 +153,12 @@ def create_version(
         received.path.unlink(missing_ok=True)
         raise
     filename, kind = check(received, raw_filename)
-    number = (
-        db.scalar(select(func.max(Version.version_no)).where(Version.document_id == document.id))
-        or 0
-    ) + 1
+    highest = db.scalar(
+        select(func.max(Version.version_no)).where(Version.document_id == document.id)
+    )
+    # Numbers of deleted versions are not given again (ADR-038).
+    number = max(highest or 0, document.last_version_no or 0) + 1
+    document.last_version_no = number
     key = storage.store(received.path)
     clean_note = " ".join(note.split())[:MAX_NOTE] or None
     version = Version(

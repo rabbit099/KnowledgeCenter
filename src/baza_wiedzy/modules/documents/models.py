@@ -96,6 +96,9 @@ class Document(Base):
         ForeignKey("users.id", ondelete="RESTRICT")
     )
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Highest version number ever given (documents_0009): numbers of deleted versions are not
+    # given again. NULL for documents from before; the next number is then max(version_no) + 1.
+    last_version_no: Mapped[int | None] = mapped_column(Integer)
     # Title or description edited (documents_0007): search re-reads the metadata after this.
     metadata_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _now()
@@ -215,3 +218,16 @@ class DocumentCategory(Base):
         ForeignKey("doc_categories.id", ondelete="CASCADE"), primary_key=True
     )
     assigned_at: Mapped[datetime] = _now()
+
+
+class FileDeletion(Base):
+    """A stored file to be removed (Phase 5 stage C, ADR-038): written in the transaction that
+    deletes its version, removed after the file is gone. Rows left behind (the file could not
+    be removed) are retried by `baza-wiedzy storage-cleanup`."""
+
+    __tablename__ = "doc_file_deletions"
+
+    storage_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    requested_at: Mapped[datetime] = _now()
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    last_error: Mapped[str | None] = mapped_column(Text)  # exception class only, never a path

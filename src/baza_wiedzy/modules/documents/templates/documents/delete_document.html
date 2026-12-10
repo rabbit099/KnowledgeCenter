@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "admin/_macros.html" import csrf with context %}
+{% from "documents/_delete_macros.html" import reason_choice %}
+{% block title %}{{ _("Delete a document") }} · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>{{ _("Delete the document permanently") }}</h1>
+<p><a href="/documents/{{ document.id }}">{{ document.title }}</a></p>
+{% if error %}<p class="fail" role="alert">{{ _(error.message, **error.values) }}</p>{% endif %}
+<p class="warn" role="note">{{ ngettext("The document and its %(num)d version are removed for good: the file, the extracted text, the search index entries and the category assignments. This cannot be undone. Backups keep them until they are rotated. The audit log keeps the identifiers, the version numbers and the reason.", "The document and its %(num)d versions are removed for good: the files, the extracted text, the search index entries and the category assignments. This cannot be undone. Backups keep them until they are rotated. The audit log keeps the identifiers, the version numbers and the reason.", versions|length) }}</p>
+{% if document.status != "archived" %}<p class="muted">{{ _("To hide the document but keep it, archive it instead (reversible).") }}</p>{% endif %}
+<form method="post" action="/documents/{{ document.id }}/delete" class="stack">
+  {{ csrf() }}
+  {{ reason_choice(reasons, reason) }}
+  <label>{{ _("To confirm, type the beginning of the document ID: %(short)s", short=short_id) }}
+    <input type="text" name="confirm" autocomplete="off" required maxlength="60">
+  </label>
+  <button type="submit" class="danger">{{ _("Delete the document permanently") }}</button>
+</form>
+<p><a href="/documents/{{ document.id }}">{{ _("Cancel") }}</a></p>
+{% endblock %}

@@ -31,6 +31,7 @@ from baza_wiedzy.core.db.models import User
 from baza_wiedzy.core.events import (
     DOCUMENT_METADATA_CHANGED,
     DOCUMENT_PUBLISHED,
+    DOCUMENT_VERSION_DELETED,
     DOCUMENT_VERSION_UPLOADED,
 )
 from baza_wiedzy.core.permissions.service import CurrentUser
@@ -38,6 +39,7 @@ from baza_wiedzy.core.web.i18n import N_
 from baza_wiedzy.modules.documents import (
     batches,
     categories,
+    deletion,
     download,
     filenames,
     lifecycle,
@@ -125,6 +127,7 @@ def my_documents(
         "show_authors": show_authors,
         "owners": api.visible_owners(db, user) if show_authors else [],
         "batch": _batch_view(request, db, user, batch) if batch else None,
+        "done": request.query_params.get("done"),
     }
     partial = request.headers.get("hx-request") == "true"
     template = "documents/_table.html" if partial else "documents/list.html"
@@ -501,6 +504,7 @@ def _detail(
         # The text is not (fully) searchable unless processing finished with every page read.
         "not_searchable": shown.processing_status != DONE,
         "actions": lifecycle.available_actions(user, document),
+        "may_delete": deletion.may_delete(user) and history,
         "error": error,
         "error_values": error_values or {},
     }
@@ -744,3 +748,150 @@ def document_status(request: Request, db: Db, user: AnyUser, document_id: str) -
         **_ocr_context(request, user, document),
     }
     return _render(request, "documents/_status.html", context)
+
+
+# --- hard deletion (Phase 5 stage C, ADR-038) ----------------------------------------------
+
+Deleter = Annotated[CurrentUser, Depends(require_permission(deletion.PERMISSION))]
+DELETE_GONE = "/documents?done=gone"
+
+
+def _version_delete_page(
+    request: Request,
+    db: Db,
+    user: CurrentUser,
+    document: api.Document,
+    version_id: uuid.UUID,
+    *,
+    error: deletion.DeletionError | None = None,
+    reason: str = "",
+    status: int = 200,
+) -> Response:
+    all_versions = api.versions_of(db, document)
+    version = next((v for v in all_versions if v.id == version_id), None)
+    if version is None:
+        raise HTTPException(status_code=404)
+    published_now = (
+        version.id == document.published_version_id and document.status == api.STATUS_PUBLISHED
+    )
+    context = {
+        "document": document,
+        "version": version,
+        "only_version": len(all_versions) == 1,
+        "published_now": published_now,
+        "can_publish_other": lifecycle.may(user, document, lifecycle.PUBLISH_VERSION),
+        "others": [v for v in all_versions if v.id != version.id],
+        "reasons": deletion.REASONS,
+        "reason": reason if reason in deletion.REASONS else request.query_params.get("reason", ""),
+        "error": error,
+    }
+    return _render(request, "documents/delete_version.html", context, status)
+
+
+@router.get("/{document_id}/versions/{version_id}/delete", include_in_schema=False)
+def version_delete_confirm(
+    request: Request, db: Db, user: Deleter, document_id: str, version_id: str
+) -> Response:
+    document = _visible(db, user, document_id)
+    return _version_delete_page(request, db, user, document, _document_key(version_id))
+
+
+@router.post("/{document_id}/versions/{version_id}/delete", include_in_schema=False)
+def version_delete(
+    request: Request,
+    db: Db,
+    user: Deleter,
+    document_id: str,
+    version_id: str,
+    confirm: Annotated[str, Form(max_length=20)] = "",
+    reason: Annotated[str, Form(max_length=20)] = "",
+    publish_instead: Annotated[str, Form(max_length=40)] = "",
+) -> Response:
+    key, vkey = _document_key(document_id), _document_key(version_id)
+    instead = None
+    if publish_instead:
+        try:
+            instead = uuid.UUID(publish_instead)
+        except ValueError:
+            instead = None
+    try:
+        result = deletion.delete_version(
+            db, user, key, vkey, confirm=confirm, reason=reason, publish_instead=instead,
+            ip=client_ip(request),
+        )  # fmt: skip
+        db.commit()
+    except deletion.Gone:
+        db.rollback()  # a double click, or deleted by someone else: the result is the same
+        try:
+            _visible(db, user, document_id)
+        except HTTPException:
+            return RedirectResponse(DELETE_GONE, status_code=303)
+        return RedirectResponse(f"/documents/{key}?done=version_gone", status_code=303)
+    except deletion.DeletionError as exc:
+        db.rollback()
+        document = _visible(db, user, document_id)
+        return _version_delete_page(
+            request, db, user, document, vkey, error=exc, reason=reason, status=exc.status_code
+        )
+    deletion.purge(db, get_storage(request.app.state), result.storage_keys)
+    events = request.app.state.events
+    events.publish(DOCUMENT_VERSION_DELETED, {"document_id": str(key), "version_id": str(vkey)})
+    if result.published_instead is not None:
+        events.publish(
+            DOCUMENT_PUBLISHED,
+            {"document_id": str(key), "version_id": str(result.published_instead)},
+        )
+    return RedirectResponse(f"/documents/{key}?done=version_deleted", status_code=303)
+
+
+def _document_delete_page(
+    request: Request,
+    db: Db,
+    document: api.Document,
+    *,
+    error: deletion.DeletionError | None = None,
+    reason: str = "",
+    status: int = 200,
+) -> Response:
+    context = {
+        "document": document,
+        "versions": api.versions_of(db, document),
+        "short_id": deletion.short_id(document.id),
+        "reasons": deletion.REASONS,
+        "reason": reason if reason in deletion.REASONS else request.query_params.get("reason", ""),
+        "error": error,
+    }
+    return _render(request, "documents/delete_document.html", context, status)
+
+
+@router.get("/{document_id}/delete", include_in_schema=False)
+def document_delete_confirm(request: Request, db: Db, user: Deleter, document_id: str) -> Response:
+    return _document_delete_page(request, db, _visible(db, user, document_id))
+
+
+@router.post("/{document_id}/delete", include_in_schema=False)
+def document_delete(
+    request: Request,
+    db: Db,
+    user: Deleter,
+    document_id: str,
+    confirm: Annotated[str, Form(max_length=60)] = "",
+    reason: Annotated[str, Form(max_length=20)] = "",
+) -> Response:
+    key = _document_key(document_id)
+    try:
+        result = deletion.delete_document(
+            db, user, key, confirm=confirm, reason=reason, ip=client_ip(request)
+        )
+        db.commit()
+    except deletion.Gone:
+        db.rollback()  # a double click, or deleted by someone else
+        return RedirectResponse(DELETE_GONE, status_code=303)
+    except deletion.DeletionError as exc:
+        db.rollback()
+        document = _visible(db, user, document_id)
+        return _document_delete_page(
+            request, db, document, error=exc, reason=reason, status=exc.status_code
+        )
+    deletion.purge(db, get_storage(request.app.state), result.storage_keys)
+    return RedirectResponse("/documents?done=deleted", status_code=303)

@@ -325,6 +325,12 @@ def set_ocr_pages(db: Session, version_id: uuid.UUID, pages: int) -> None:
         version.ocr_pages = pages
 
 
+def version_exists(db: Session, version_id: uuid.UUID) -> bool:
+    """False once the version was deleted (Phase 5 stage C, ADR-038): a worker that was
+    processing it drops its result instead of reporting an error."""
+    return db.scalar(select(Version.id).where(Version.id == version_id)) is not None
+
+
 def fail(db: Session, claim: Claim, message: str) -> bool:
     """Permanent error: `message` is a gettext message id shown to the user (no content)."""
     version = _current_attempt(db, claim)

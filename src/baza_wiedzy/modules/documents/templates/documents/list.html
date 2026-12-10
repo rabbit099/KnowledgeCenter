@@ -2,6 +2,8 @@
 {% block title %}{{ _("My documents") }} · {{ app_name }}{% endblock %}
 {% block content %}
 <h1>{{ _("My documents") }}</h1>
+{% if done == "deleted" %}<p class="ok" role="status">{{ _("The document was deleted permanently.") }}</p>{% endif %}
+{% if done == "gone" %}<p class="ok" role="status">{{ _("The document does not exist (it may have been deleted already).") }}</p>{% endif %}
 {% if has_perm("documents.upload") %}<p><a class="button" href="/documents/upload">{{ _("Upload documents") }}</a></p>{% endif %}
 {% if batch %}{% include "documents/_batch.html" %}{% endif %}
 <form method="get" action="/documents" class="filters" hx-get="/documents" hx-target="#documents-table" hx-push-url="true" hx-trigger="input changed delay:300ms from:input[name=q], change, submit">

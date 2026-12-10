@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from baza_wiedzy import __version__
 
 if TYPE_CHECKING:
+    from baza_wiedzy.core.config import Settings
     from baza_wiedzy.core.runtime import Runtime
 
 
@@ -332,7 +333,43 @@ def _storage_cleanup(args: argparse.Namespace) -> int:
         f"Removed {batches} expired upload batch(es) from {settings.storage_dir}/.batches "
         f"(older than UPLOAD_BATCH_HOURS={settings.upload_batch_hours})."
     )
-    return 0
+    return _deleted_and_orphaned_files(settings, args)
+
+
+def _deleted_and_orphaned_files(settings: Settings, args: argparse.Namespace) -> int:
+    """Files of deleted versions whose removal did not finish (doc_file_deletions), and
+    originals no version refers to (ADR-038)."""
+    from baza_wiedzy.core.db.session import make_engine, make_session_factory
+    from baza_wiedzy.modules.documents import deletion
+    from baza_wiedzy.modules.documents.storage import LocalStorage
+
+    storage = LocalStorage(settings.storage_dir)
+    engine = make_engine(settings)
+    try:
+        with make_session_factory(engine)() as db:
+            done, failing = deletion.purge_pending(db, storage)
+            orphans, scanned = deletion.unreferenced(db, storage, int(args.older_than * 3600))
+    finally:
+        engine.dispose()
+    print(f"Files of deleted versions removed: {done}; still failing: {failing}.")
+    # Safety brake: many unreferenced originals usually mean a wrong DATABASE_URL or a restore
+    # of the database without the files, not real orphans.
+    limit = max(10, scanned // 100)
+    if len(orphans) > limit and not args.remove_many_orphans:
+        print(
+            f"Originals that no version refers to: {len(orphans)} of {scanned}; NOT removed "
+            f"(more than {limit}). Check DATABASE_URL and the last restore; to remove them "
+            "anyway run again with --remove-many-orphans."
+        )
+        return 1
+    removed = 0
+    for key in orphans:
+        try:
+            removed += storage.remove(key) > 0
+        except OSError as exc:
+            print(f"Could not remove the orphaned original {key}: {type(exc).__name__}")
+    print(f"Originals that no version refers to: {len(orphans)} of {scanned}; removed {removed}.")
+    return 1 if failing or removed < len(orphans) else 0
 
 
 def _categories_list(args: argparse.Namespace) -> int:
@@ -747,15 +784,22 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     cleanup = commands.add_parser(
         "storage-cleanup",
-        help="remove orphaned files of interrupted uploads (.incoming/) and expired upload "
-        "batches with their undecided duplicates (.batches/)",
+        help="remove orphaned files of interrupted uploads (.incoming/), expired upload "
+        "batches with their undecided duplicates (.batches/), files of deleted versions not "
+        "removed yet and originals no version refers to",
     )
     cleanup.add_argument(
         "--older-than",
         type=float,
         default=1.0,
         metavar="HOURS",
-        help="age limit for .incoming/ (default 1; .batches/ uses UPLOAD_BATCH_HOURS)",
+        help="age limit for .incoming/ and unreferenced originals (default 1; .batches/ uses "
+        "UPLOAD_BATCH_HOURS)",
+    )
+    cleanup.add_argument(
+        "--remove-many-orphans",
+        action="store_true",
+        help="remove unreferenced originals even when there are more than max(10, 1%%)",
     )
     cleanup.set_defaults(handler=_storage_cleanup)
 

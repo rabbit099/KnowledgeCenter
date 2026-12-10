@@ -71,6 +71,7 @@ from baza_wiedzy.modules.documents.processing import (
     retry_later,
     save_email_metadata,
     set_ocr_pages,
+    version_exists,
 )
 from baza_wiedzy.modules.documents.scope import (
     KIND_GROUPS,
@@ -153,6 +154,7 @@ __all__ = [
     "search_scope",
     "set_ocr_pages",
     "sorted_categories",
+    "version_exists",
     "versions_of",
     "visibility_clause",
     "visible_duplicates",

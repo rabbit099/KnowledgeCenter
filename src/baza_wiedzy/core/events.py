@@ -37,6 +37,14 @@ DOCUMENT_PUBLISHED = "document.published"
 # (doc_documents.metadata_changed_at newer than srch_documents.indexed_at).
 DOCUMENT_METADATA_CHANGED = "document.metadata.changed"
 
+# document.version.deleted: a version was hard-deleted (Phase 5 stage C, ADR-038), the document
+# remains. The rows of the version are gone already (foreign keys cascade); search re-indexes
+# the document, because its latest or published version may have changed to one it pruned.
+# Published by the web application after the commit; if it is lost, search-check and the
+# worker start find the missing version. A deleted document publishes nothing: every row that
+# refers to it is removed by the cascade.
+DOCUMENT_VERSION_DELETED = "document.version.deleted"
+
 
 class VersionUploadedPayload(TypedDict):
     document_id: str
@@ -44,6 +52,11 @@ class VersionUploadedPayload(TypedDict):
 
 
 class DocumentPublishedPayload(TypedDict):
+    document_id: str
+    version_id: str
+
+
+class VersionDeletedPayload(TypedDict):
     document_id: str
     version_id: str
 

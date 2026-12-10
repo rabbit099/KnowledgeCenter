@@ -6,6 +6,7 @@ from baza_wiedzy.core.config import Settings
 from baza_wiedzy.core.events import (
     DOCUMENT_METADATA_CHANGED,
     DOCUMENT_PUBLISHED,
+    DOCUMENT_VERSION_DELETED,
     DOCUMENT_VERSION_EXTRACTED,
     EventBus,
 )
@@ -24,6 +25,9 @@ def _on_register(bus: EventBus, settings: Settings) -> None:
     # (a published older version, a new title); lost messages are found by the worker start.
     bus.subscribe(DOCUMENT_PUBLISHED, enqueue_refresh)
     bus.subscribe(DOCUMENT_METADATA_CHANGED, enqueue_refresh)
+    # A deleted version (ADR-038): its rows are gone with it; the document may now have
+    # another latest or published version, which the index may have pruned.
+    bus.subscribe(DOCUMENT_VERSION_DELETED, enqueue_refresh)
 
 
 manifest = ModuleManifest(

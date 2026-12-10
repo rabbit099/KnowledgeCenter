@@ -1,0 +1,51 @@
+{% extends "admin/base.html" %}
+{% from "admin/_macros.html" import csrf with context %}
+{% from "documents/_macros.html" import state_badge %}
+{% block admin %}
+<h1>{{ _("Duplicates") }}</h1>
+{% if done == "archived" %}<p class="ok" role="status">{{ _("Archived: %(n)s document(s). Archived documents can be restored on their page.", n=count) }}</p>{% endif %}
+{% if error %}<p class="fail" role="alert">{{ _(error.message) }}</p>{% endif %}
+<p class="muted">{{ _("Documents whose latest versions have identical content (same SHA-256), among the documents you can see. Keep one and archive the others (reversible), or delete a duplicate permanently on its deletion page.") }}</p>
+<form method="get" action="/admin/duplicates" class="filters">
+  <label class="check"><input type="checkbox" name="archived" value="1"{% if archived %} checked{% endif %}> {{ _("Show archived documents too") }}</label>
+  <button type="submit">{{ _("Filter") }}</button>
+</form>
+<p class="muted">{{ ngettext("%(num)d group of duplicates.", "%(num)d groups of duplicates.", report.total) }}</p>
+{% for g in report.groups %}
+<section class="duplicate-group" aria-label="{{ _('Group %(n)s', n=loop.index) }}">
+  <p class="muted">SHA-256 <code>{{ g.sha256[:16] }}…</code> · {{ ngettext("%(num)d document", "%(num)d documents", g.members|length) }}</p>
+  <form method="post" action="/admin/duplicates/archive">
+    {{ csrf() }}
+    <input type="hidden" name="sha256" value="{{ g.sha256 }}">
+    <input type="hidden" name="page" value="{{ report.page }}">
+    {% if archived %}<input type="hidden" name="archived" value="1">{% endif %}
+    <table class="grid">
+      <thead><tr><th>{{ _("Keep") }}</th><th>{{ _("Title") }}</th><th>{{ _("Status") }}</th><th>{{ _("Author") }}</th><th>{{ _("File") }}</th><th>{{ _("Uploaded") }}</th><th>{{ _("Actions") }}</th></tr></thead>
+      <tbody>
+      {% for m in g.members %}
+        <tr>
+          <td><input type="radio" name="keep" value="{{ m.document_id }}" aria-label="{{ _('Keep') }}" required{% if m.document_id == g.keep %} checked{% endif %}><input type="hidden" name="member" value="{{ m.document_id }}:{{ m.status }}"></td>
+          <td><a href="/documents/{{ m.document_id }}">{{ m.title }}</a> <span class="muted">({{ _("version %(no)s", no=m.version_no) }})</span></td>
+          <td>{{ state_badge(m.status) }}</td>
+          <td>{{ m.owner or "—" }}</td>
+          <td>{{ m.filename }} ({{ m.kind|upper }}, {{ m.size_bytes|filesize }})</td>
+          <td>{{ m.uploaded_at.astimezone(tz).strftime("%Y-%m-%d %H:%M") }}</td>
+          <td>{% if may_delete %}<a href="/documents/{{ m.document_id }}/delete?reason=duplicate">{{ _("Delete permanently…") }}</a>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <button type="submit">{{ _("Keep the chosen one, archive the others") }}</button>
+  </form>
+</section>
+{% else %}
+<p>{{ _("No duplicates found.") }}</p>
+{% endfor %}
+{% if report.pages > 1 %}
+<nav class="pagination" aria-label="{{ _('Pages') }}">
+  {% if report.page > 1 %}<a href="/admin/duplicates?page={{ report.page - 1 }}{% if archived %}&amp;archived=1{% endif %}" rel="prev">{{ _("Previous") }}</a>{% endif %}
+  <span>{{ _("Page %(page)s of %(pages)s", page=report.page, pages=report.pages) }}</span>
+  {% if report.page < report.pages %}<a href="/admin/duplicates?page={{ report.page + 1 }}{% if archived %}&amp;archived=1{% endif %}" rel="next">{{ _("Next") }}</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "admin/_macros.html" import csrf with context %}
+{% from "documents/_delete_macros.html" import reason_choice %}
+{% block title %}{{ _("Delete a version") }} · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>{{ _("Delete version %(no)s permanently", no=version.version_no) }}</h1>
+<p><a href="/documents/{{ document.id }}">{{ document.title }}</a></p>
+{% if error %}<p class="fail" role="alert">{{ _(error.message, **error.values) }}</p>{% endif %}
+{% if only_version %}
+<p>{{ _("This is the only version of the document. Delete the whole document instead.") }}</p>
+<p><a class="button danger" href="/documents/{{ document.id }}/delete">{{ _("Delete the document…") }}</a></p>
+{% else %}
+<p class="warn" role="note">{{ _("The file of this version, its extracted text and its search index entries are removed for good; this cannot be undone. Backups keep them until they are rotated. The audit log keeps the identifiers, the version number and the reason.") }}</p>
+<form method="post" action="/documents/{{ document.id }}/versions/{{ version.id }}/delete" class="stack">
+  {{ csrf() }}
+  {% if published_now %}
+  {% if can_publish_other %}
+  <label>{{ _("This version is published. Publish instead:") }}
+    <select name="publish_instead" required>
+      <option value="">{{ _("choose a version") }}</option>
+      {% for v in others %}<option value="{{ v.id }}">{{ _("version %(no)s", no=v.version_no) }}</option>{% endfor %}
+    </select>
+  </label>
+  <p class="muted">{{ _("Or unpublish the document first; then the version can be deleted on its own.") }}</p>
+  {% else %}
+  <p class="fail">{{ _("This version is published. Unpublish the document first, or ask someone who may publish it to choose another version.") }}</p>
+  {% endif %}
+  {% endif %}
+  {{ reason_choice(reasons, reason) }}
+  <label>{{ _("To confirm, type the number of the version (%(no)s)", no=version.version_no) }}
+    <input type="text" name="confirm" inputmode="numeric" autocomplete="off" required maxlength="20">
+  </label>
+  <button type="submit" class="danger">{{ _("Delete the version permanently") }}</button>
+</form>
+{% endif %}
+<p><a href="/documents/{{ document.id }}">{{ _("Cancel") }}</a></p>
+{% endblock %}

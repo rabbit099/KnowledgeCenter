@@ -19,6 +19,8 @@
   "version_uploaded": _("The new version was uploaded. Processing runs in the background; readers still see the published version until you publish the new one."),
   "metadata": _("The changes were saved."),
   "metadata_unchanged": _("Nothing changed."),
+  "version_deleted": _("The version was deleted permanently."),
+  "version_gone": _("The version does not exist (it may have been deleted already)."),
 } %}
 {% if done in done_messages %}<p class="ok" role="status">{{ done_messages[done] }}</p>{% endif %}
 {% if done == "busy" %}<p class="fail" role="alert">{{ _("The document is being processed right now; try again when it has finished.") }}</p>{% endif %}
@@ -58,6 +60,7 @@
     <button type="submit" class="button">{{ action_labels[action] }}</button>
   </form>
   {% endfor %}
+  {% if may_delete %}<a class="button danger" href="/documents/{{ document.id }}/delete">{{ _("Delete permanently…") }}</a>{% endif %}
 </div>
 {% if history %}
 <h2>{{ _("Versions") }}</h2>
@@ -82,6 +85,9 @@
           <input type="hidden" name="version" value="{{ v.id }}">
           <button type="submit" class="secondary">{{ _("Publish this version") }}</button>
         </form>
+        {% endif %}
+        {% if may_delete and history|length > 1 %}
+        <a href="/documents/{{ document.id }}/versions/{{ v.id }}/delete">{{ _("Delete…") }}</a>
         {% endif %}
       </td>
     </tr>

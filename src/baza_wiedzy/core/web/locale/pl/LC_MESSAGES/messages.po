@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: baza-wiedzy 0.0.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-10 08:27+0100\n"
+"POT-Creation-Date: 2026-12-10 10:14+0100\n"
 "PO-Revision-Date: 2026-11-12 11:27+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pl\n"
@@ -31,6 +31,13 @@ msgid "%(n)s document(s) use this category; confirm to delete it."
 msgstr "Liczba dokumentów z tą kategorią: %(n)s. Potwierdź, aby ją usunąć."
 
 #, python-format
+msgid "%(num)d document"
+msgid_plural "%(num)d documents"
+msgstr[0] "%(num)d dokument"
+msgstr[1] "%(num)d dokumenty"
+msgstr[2] "%(num)d dokumentów"
+
+#, python-format
 msgid ""
 "%(num)d document has this category. Deleting it removes the category from that document (the "
 "document stays)."
@@ -40,6 +47,13 @@ msgid_plural ""
 msgstr[0] "%(num)d dokument ma tę kategorię. Usunięcie zdejmie z niego kategorię (dokument zostaje)."
 msgstr[1] "%(num)d dokumenty mają tę kategorię. Usunięcie zdejmie z nich kategorię (dokumenty zostają)."
 msgstr[2] "%(num)d dokumentów ma tę kategorię. Usunięcie zdejmie z nich kategorię (dokumenty zostają)."
+
+#, python-format
+msgid "%(num)d group of duplicates."
+msgid_plural "%(num)d groups of duplicates."
+msgstr[0] "%(num)d grupa duplikatów."
+msgstr[1] "%(num)d grupy duplikatów."
+msgstr[2] "%(num)d grup duplikatów."
 
 #, python-format
 msgid "%(num)d part"
@@ -221,6 +235,12 @@ msgstr "Zastosuj"
 msgid "Archive"
 msgstr "Archiwizuj"
 
+#, python-format
+msgid "Archived: %(n)s document(s). Archived documents can be restored on their page."
+msgstr ""
+"Zarchiwizowano dokumenty (liczba: %(n)s). Zarchiwizowany dokument można przywrócić na jego "
+"stronie."
+
 msgid "Audit log"
 msgstr "Dziennik audytu"
 
@@ -281,6 +301,12 @@ msgstr "Wybierz plik do wgrania."
 msgid "Choose one file for the new version."
 msgstr "Wybierz jeden plik dla nowej wersji."
 
+msgid "Choose the document to keep."
+msgstr "Wybierz dokument, który ma zostać."
+
+msgid "Choose the reason for the deletion."
+msgstr "Wybierz powód usunięcia."
+
 msgid "Choose the version to publish."
 msgstr "Wybierz wersję do opublikowania."
 
@@ -320,17 +346,45 @@ msgstr "Dezaktywuj (unieważnia wszystkie sesje)"
 msgid "Delete"
 msgstr "Usuń"
 
+msgid "Delete a document"
+msgstr "Usuwanie dokumentu"
+
+msgid "Delete a version"
+msgstr "Usuwanie wersji"
+
+msgid "Delete permanently…"
+msgstr "Usuń trwale…"
+
 msgid "Delete the category"
 msgstr "Usuń kategorię"
+
+msgid "Delete the document permanently"
+msgstr "Usuń dokument trwale"
+
+msgid "Delete the document…"
+msgstr "Usuń dokument…"
 
 msgid "Delete the role"
 msgstr "Usuń rolę"
 
+msgid "Delete the version permanently"
+msgstr "Usuń wersję trwale"
+
 msgid "Delete this role"
 msgstr "Usuń tę rolę"
 
+#, python-format
+msgid "Delete version %(no)s permanently"
+msgstr "Trwałe usunięcie wersji %(no)s"
+
+msgid "Delete versions and documents permanently (duplicates, GDPR/RODO erasure)"
+msgstr "Trwałe usuwanie wersji i dokumentów (duplikaty, usunięcie danych zgodnie z RODO)"
+
 msgid "Deleted."
 msgstr "Usunięto."
+
+msgid "Delete…"
+msgstr "Usuń…"
 
 msgid "Description"
 msgstr "Opis"
@@ -350,11 +404,26 @@ msgstr "Wyszukiwanie dokumentów nie jest dostępne dla Twojego konta."
 msgid "Documents"
 msgstr "Dokumenty"
 
+msgid ""
+"Documents whose latest versions have identical content (same SHA-256), among the documents you "
+"can see. Keep one and archive the others (reversible), or delete a duplicate permanently on its "
+"deletion page."
+msgstr ""
+"Dokumenty, których najnowsze wersje mają identyczną zawartość (ta sama suma SHA-256), spośród "
+"dokumentów, które widzisz. Zostaw jeden, a pozostałe zarchiwizuj (odwracalnie), albo usuń "
+"duplikat trwale na jego stronie usuwania."
+
 msgid "Download"
 msgstr "Pobierz"
 
 msgid "Download the original"
 msgstr "Pobierz oryginał"
+
+msgid "Duplicate (another document has the same content)"
+msgstr "Duplikat (inny dokument ma tę samą zawartość)"
+
+msgid "Duplicates"
+msgstr "Duplikaty"
 
 msgid "E-mail"
 msgstr "E-mail"
@@ -367,6 +436,9 @@ msgstr "Edytuj tytuł, opis i kategorie"
 
 msgid "English"
 msgstr "angielski"
+
+msgid "Erasure (GDPR/RODO request, wrong upload)"
+msgstr "Usunięcie danych (żądanie RODO, omyłkowe wgranie)"
 
 msgid "Export CSV (current filters)"
 msgstr "Eksportuj CSV (bieżące filtry)"
@@ -420,11 +492,12 @@ msgstr "Z grup AD (zmieniaj je w AD albo w mapowaniu grup):"
 msgid "Go back, reload the page and repeat the action. If it keeps happening, log in again."
 msgstr "Wróć, odśwież stronę i powtórz czynność. Jeśli to się powtarza, zaloguj się ponownie."
 
+#, python-format
+msgid "Group %(n)s"
+msgstr "Grupa %(n)s"
+
 msgid "Group DN"
 msgstr "DN grupy"
-
-msgid "Hard-delete documents (GDPR/RODO erasure)"
-msgstr "Trwałe usuwanie dokumentów (usunięcie zgodnie z RODO)"
 
 msgid "I confirm: members of this group get the Admin role."
 msgstr "Potwierdzam: członkowie tej grupy dostaną rolę Administrator."
@@ -448,6 +521,12 @@ msgstr "Nieprawidłowa nazwa użytkownika: użyj liter, cyfr oraz '.', '_', '@',
 
 msgid "Job queue"
 msgstr "Kolejka zadań"
+
+msgid "Keep"
+msgstr "Zostaw"
+
+msgid "Keep the chosen one, archive the others"
+msgstr "Zostaw zaznaczony, pozostałe zarchiwizuj"
 
 msgid "Language of the text"
 msgstr "Język tekstu"
@@ -573,6 +652,9 @@ msgstr "Nie znaleziono dokumentów."
 msgid "No documents yet."
 msgstr "Nie ma jeszcze dokumentów."
 
+msgid "No duplicates found."
+msgstr "Nie znaleziono duplikatów."
+
 msgid "No entries match the filter."
 msgstr "Żaden wpis nie pasuje do filtra."
 
@@ -673,12 +755,18 @@ msgstr "Obiekt"
 msgid "One of the selected roles does not exist any more."
 msgstr "Jedna z wybranych ról już nie istnieje."
 
+msgid "Only a published version is replaced by another one."
+msgstr "Inną wersję wskazuje się tylko w miejsce wersji opublikowanej."
+
 #, python-format
 msgid "Only the first %(n)s pages are shown; make the query more specific to see the rest."
 msgstr "Pokazujemy tylko pierwsze %(n)s stron; doprecyzuj zapytanie, aby zobaczyć pozostałe."
 
 msgid "Open sessions"
 msgstr "Otwarte sesje"
+
+msgid "Or unpublish the document first; then the version can be deleted on its own."
+msgstr "Albo najpierw cofnij publikację dokumentu; wtedy wersję można usunąć bez wskazywania innej."
 
 #, python-format
 msgid "Page %(page)s of %(pages)s"
@@ -753,6 +841,9 @@ msgstr "Czytelnik"
 
 msgid "Readers keep seeing the published version until the new one is published."
 msgstr "Czytelnicy widzą opublikowaną wersję, dopóki nowa nie zostanie opublikowana."
+
+msgid "Reason"
+msgstr "Powód"
 
 msgid ""
 "Recognised automatically from scanned pages: words and especially numbers (tax numbers, account "
@@ -839,6 +930,9 @@ msgstr "Pokaż"
 
 msgid "Show archived documents"
 msgstr "Pokaż zarchiwizowane"
+
+msgid "Show archived documents too"
+msgstr "Pokaż także zarchiwizowane"
 
 msgid "Size"
 msgstr "Rozmiar"
@@ -937,12 +1031,37 @@ msgstr ""
 msgid "The description is too long (at most %(n)s characters)."
 msgstr "Opis jest za długi (najwyżej %(n)s znaków)."
 
+#, python-format
+msgid ""
+"The document and its %(num)d version are removed for good: the file, the extracted text, the "
+"search index entries and the category assignments. This cannot be undone. Backups keep them until"
+" they are rotated. The audit log keeps the identifiers, the version numbers and the reason."
+msgid_plural ""
+"The document and its %(num)d versions are removed for good: the files, the extracted text, the "
+"search index entries and the category assignments. This cannot be undone. Backups keep them until"
+" they are rotated. The audit log keeps the identifiers, the version numbers and the reason."
+msgstr[0] ""
+"Dokument i jego %(num)d wersja zostaną usunięte na stałe: plik, wyodrębniony tekst, wpisy w "
+"indeksie wyszukiwania i przypisania kategorii. Nie da się tego cofnąć. Kopie zapasowe przechowują"
+" je do czasu swojej rotacji. Dziennik audytu zachowuje identyfikatory, numery wersji i powód."
+msgstr[1] ""
+"Dokument i jego %(num)d wersje zostaną usunięte na stałe: pliki, wyodrębniony tekst, wpisy w "
+"indeksie wyszukiwania i przypisania kategorii. Nie da się tego cofnąć. Kopie zapasowe przechowują"
+" je do czasu swojej rotacji. Dziennik audytu zachowuje identyfikatory, numery wersji i powód."
+msgstr[2] ""
+"Dokument i jego %(num)d wersji zostaną usunięte na stałe: pliki, wyodrębniony tekst, wpisy w "
+"indeksie wyszukiwania i przypisania kategorii. Nie da się tego cofnąć. Kopie zapasowe przechowują"
+" je do czasu swojej rotacji. Dziennik audytu zachowuje identyfikatory, numery wersji i powód."
+
 msgid ""
 "The document contains no text. It can be downloaded; search finds it only by its title, file name"
 " and e-mail headers."
 msgstr ""
 "Dokument nie zawiera tekstu. Można go pobrać; wyszukiwanie znajdzie go tylko po tytule, nazwie "
 "pliku i nagłówkach maila."
+
+msgid "The document does not exist (it may have been deleted already)."
+msgstr "Dokument nie istnieje (mógł zostać już usunięty)."
 
 msgid "The document does not exist or you cannot see it."
 msgstr "Dokument nie istnieje albo nie masz do niego dostępu."
@@ -972,6 +1091,9 @@ msgstr "Dokument jest zabezpieczony hasłem. Wgraj kopię bez hasła."
 
 msgid "The document was archived."
 msgstr "Dokument został zarchiwizowany."
+
+msgid "The document was deleted permanently."
+msgstr "Dokument został trwale usunięty."
 
 msgid "The document was published."
 msgstr "Dokument został opublikowany."
@@ -1021,6 +1143,15 @@ msgstr "Plik jest większy niż dozwolony rozmiar."
 msgid "The file needs more memory to process than allowed."
 msgstr "Przetworzenie pliku wymaga więcej pamięci, niż pozwala limit."
 
+msgid ""
+"The file of this version, its extracted text and its search index entries are removed for good; "
+"this cannot be undone. Backups keep them until they are rotated. The audit log keeps the "
+"identifiers, the version number and the reason."
+msgstr ""
+"Plik tej wersji, wyodrębniony tekst i wpisy w indeksie wyszukiwania zostaną usunięte na stałe; "
+"nie da się tego cofnąć. Kopie zapasowe przechowują je do czasu swojej rotacji. Dziennik audytu "
+"zachowuje identyfikatory, numer wersji i powód."
+
 msgid "The file unpacks to much more data than allowed (possible archive bomb)."
 msgstr "Po rozpakowaniu plik zajmuje znacznie więcej, niż pozwala limit (możliwa bomba dekompresyjna)."
 
@@ -1037,6 +1168,9 @@ msgid ""
 msgstr ""
 "Nie można przyjąć formularza, ponieważ brakuje jego tokenu bezpieczeństwa albo token wygasł, na "
 "przykład gdy strona była otwarta podczas logowania lub wylogowania. Nic nie zostało zmienione."
+
+msgid "The group has changed in the meantime. Check it again and repeat the action."
+msgstr "Grupa zmieniła się w międzyczasie. Sprawdź ją ponownie i powtórz akcję."
 
 msgid "The group was not found in Active Directory."
 msgstr "Nie znaleziono tej grupy w Active Directory."
@@ -1101,8 +1235,14 @@ msgstr "Tytuł jest za długi (najwyżej %(n)s znaków)."
 msgid "The title must not be empty."
 msgstr "Tytuł nie może być pusty."
 
+msgid "The version does not exist (it may have been deleted already)."
+msgstr "Wersja nie istnieje (mogła zostać już usunięta)."
+
 msgid "The version does not exist."
 msgstr "Ta wersja nie istnieje."
+
+msgid "The version was deleted permanently."
+msgstr "Wersja została trwale usunięta."
 
 msgid "These users hold the role and will lose its permissions:"
 msgstr "Ci użytkownicy mają tę rolę i stracą jej uprawnienia:"
@@ -1122,6 +1262,9 @@ msgstr "To ostatni aktywny administrator; najpierw aktywuj albo utwórz innego."
 msgid "This is the last active administrator; the Admin role must stay."
 msgstr "To ostatni aktywny administrator; rola Administrator musi zostać."
 
+msgid "This is the only version of the document. Delete the whole document instead."
+msgstr "To jedyna wersja dokumentu. Usuń zamiast niej cały dokument."
+
 msgid "This role is assigned to users; confirm to delete it."
 msgstr "Ta rola jest przypisana użytkownikom; potwierdź, aby ją usunąć."
 
@@ -1136,6 +1279,23 @@ msgstr ""
 
 msgid "This version is already published. Check the document and try again."
 msgstr "Ta wersja jest już opublikowana. Sprawdź dokument i spróbuj ponownie."
+
+msgid ""
+"This version is published. Choose another version to publish instead, or unpublish the document "
+"first."
+msgstr ""
+"Ta wersja jest opublikowana. Wybierz inną wersję do publikacji w jej miejsce albo najpierw cofnij"
+" publikację dokumentu."
+
+msgid "This version is published. Publish instead:"
+msgstr "Ta wersja jest opublikowana. Opublikuj w jej miejsce:"
+
+msgid ""
+"This version is published. Unpublish the document first, or ask someone who may publish it to "
+"choose another version."
+msgstr ""
+"Ta wersja jest opublikowana. Najpierw cofnij publikację dokumentu albo poproś osobę z prawem "
+"publikacji o wybranie innej wersji."
 
 msgid "Time"
 msgstr "Czas"
@@ -1156,6 +1316,17 @@ msgstr "Tytuł (opcjonalny, tylko przy wgrywaniu jednego pliku; domyślnie nazwa
 msgid "To"
 msgstr "Do"
 
+#, python-format
+msgid "To confirm, type the beginning of the document ID: %(short)s"
+msgstr "Aby potwierdzić, wpisz początek identyfikatora dokumentu: %(short)s"
+
+#, python-format
+msgid "To confirm, type the number of the version (%(no)s)"
+msgstr "Aby potwierdzić, wpisz numer wersji (%(no)s)"
+
+msgid "To hide the document but keep it, archive it instead (reversible)."
+msgstr "Aby ukryć dokument, ale go zachować, zarchiwizuj go (to jest odwracalne)."
+
 msgid "Too many failed attempts. Try again in a few minutes."
 msgstr "Zbyt wiele nieudanych prób. Spróbuj ponownie za kilka minut."
 
@@ -1169,6 +1340,14 @@ msgstr "Typ"
 #, python-format
 msgid "Type at least %(n)s characters."
 msgstr "Wpisz co najmniej %(n)s znaki."
+
+#, python-format
+msgid "Type the beginning of the document ID (%(short)s) to confirm."
+msgstr "Aby potwierdzić, wpisz początek identyfikatora dokumentu (%(short)s)."
+
+#, python-format
+msgid "Type the number of the version (%(no)s) to confirm."
+msgstr "Aby potwierdzić, wpisz numer wersji (%(no)s)."
 
 msgid "Unknown action."
 msgstr "Nieznana akcja."
@@ -1287,6 +1466,9 @@ msgstr "załącznik: %(name)s"
 #, python-format
 msgid "attempts: %(n)s"
 msgstr "próby: %(n)s"
+
+msgid "choose a version"
+msgstr "wybierz wersję"
 
 msgid "content"
 msgstr "treść"
@@ -1482,4 +1664,7 @@ msgstr "…albo przeciągnij pliki tutaj"
 
 #~ msgid "Upload documents and new versions (they start as drafts)"
 #~ msgstr "Wgrywanie dokumentów i nowych wersji (zaczynają jako szkice)"
+
+#~ msgid "Hard-delete documents (GDPR/RODO erasure)"
+#~ msgstr "Trwałe usuwanie dokumentów (usunięcie zgodnie z RODO)"
 

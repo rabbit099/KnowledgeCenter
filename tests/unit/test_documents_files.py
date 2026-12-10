@@ -152,6 +152,8 @@ def test_cli_storage_cleanup(
     orphan = storage.incoming_path()
     orphan.write_bytes(b"x")
     os.utime(orphan, (time.time() - 3 * 3600, time.time() - 3 * 3600))
+    # The database part (deleted versions, orphans) runs in tests/integration.
+    monkeypatch.setattr("baza_wiedzy.cli._deleted_and_orphaned_files", lambda *_: 0)
     monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
     assert main(["storage-cleanup", "--older-than", "2"]) == 0
     assert "Removed 1 orphaned" in capsys.readouterr().out and not orphan.exists()

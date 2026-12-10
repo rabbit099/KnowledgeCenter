@@ -1,0 +1,9 @@
+{% macro reason_choice(reasons, chosen) -%}
+<fieldset>
+  <legend>{{ _("Reason") }}</legend>
+  {% set labels = {"duplicate": _("Duplicate (another document has the same content)"), "erasure": _("Erasure (GDPR/RODO request, wrong upload)")} %}
+  {% for r in reasons %}
+  <label class="check"><input type="radio" name="reason" value="{{ r }}" required{% if r == chosen %} checked{% endif %}> {{ labels[r] }}</label>
+  {% endfor %}
+</fieldset>
+{%- endmacro %}

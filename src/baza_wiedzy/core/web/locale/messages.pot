@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-10 08:27+0100\n"
+"POT-Creation-Date: 2026-12-10 10:14+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -32,12 +32,24 @@ msgid "%(n)s document(s) use this category; confirm to delete it."
 msgstr ""
 
 #, python-format
+msgid "%(num)d document"
+msgid_plural "%(num)d documents"
+msgstr[0] ""
+msgstr[1] ""
+
+#, python-format
 msgid ""
 "%(num)d document has this category. Deleting it removes the category from that document (the "
 "document stays)."
 msgid_plural ""
 "%(num)d documents have this category. Deleting it removes the category from them (the documents "
 "stay)."
+msgstr[0] ""
+msgstr[1] ""
+
+#, python-format
+msgid "%(num)d group of duplicates."
+msgid_plural "%(num)d groups of duplicates."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -199,6 +211,10 @@ msgstr ""
 msgid "Archive"
 msgstr ""
 
+#, python-format
+msgid "Archived: %(n)s document(s). Archived documents can be restored on their page."
+msgstr ""
+
 msgid "Audit log"
 msgstr ""
 
@@ -259,6 +275,12 @@ msgstr ""
 msgid "Choose one file for the new version."
 msgstr ""
 
+msgid "Choose the document to keep."
+msgstr ""
+
+msgid "Choose the reason for the deletion."
+msgstr ""
+
 msgid "Choose the version to publish."
 msgstr ""
 
@@ -298,16 +320,44 @@ msgstr ""
 msgid "Delete"
 msgstr ""
 
+msgid "Delete a document"
+msgstr ""
+
+msgid "Delete a version"
+msgstr ""
+
+msgid "Delete permanently…"
+msgstr ""
+
 msgid "Delete the category"
+msgstr ""
+
+msgid "Delete the document permanently"
+msgstr ""
+
+msgid "Delete the document…"
 msgstr ""
 
 msgid "Delete the role"
 msgstr ""
 
+msgid "Delete the version permanently"
+msgstr ""
+
 msgid "Delete this role"
 msgstr ""
 
+#, python-format
+msgid "Delete version %(no)s permanently"
+msgstr ""
+
+msgid "Delete versions and documents permanently (duplicates, GDPR/RODO erasure)"
+msgstr ""
+
 msgid "Deleted."
+msgstr ""
+
+msgid "Delete…"
 msgstr ""
 
 msgid "Description"
@@ -328,10 +378,22 @@ msgstr ""
 msgid "Documents"
 msgstr ""
 
+msgid ""
+"Documents whose latest versions have identical content (same SHA-256), among the documents you "
+"can see. Keep one and archive the others (reversible), or delete a duplicate permanently on its "
+"deletion page."
+msgstr ""
+
 msgid "Download"
 msgstr ""
 
 msgid "Download the original"
+msgstr ""
+
+msgid "Duplicate (another document has the same content)"
+msgstr ""
+
+msgid "Duplicates"
 msgstr ""
 
 msgid "E-mail"
@@ -344,6 +406,9 @@ msgid "Edit the title, description and categories"
 msgstr ""
 
 msgid "English"
+msgstr ""
+
+msgid "Erasure (GDPR/RODO request, wrong upload)"
 msgstr ""
 
 msgid "Export CSV (current filters)"
@@ -395,10 +460,11 @@ msgstr ""
 msgid "Go back, reload the page and repeat the action. If it keeps happening, log in again."
 msgstr ""
 
-msgid "Group DN"
+#, python-format
+msgid "Group %(n)s"
 msgstr ""
 
-msgid "Hard-delete documents (GDPR/RODO erasure)"
+msgid "Group DN"
 msgstr ""
 
 msgid "I confirm: members of this group get the Admin role."
@@ -422,6 +488,12 @@ msgid "Invalid user name: use letters, digits and '.', '_', '@', '-' (up to 128)
 msgstr ""
 
 msgid "Job queue"
+msgstr ""
+
+msgid "Keep"
+msgstr ""
+
+msgid "Keep the chosen one, archive the others"
 msgstr ""
 
 msgid "Language of the text"
@@ -542,6 +614,9 @@ msgstr ""
 msgid "No documents yet."
 msgstr ""
 
+msgid "No duplicates found."
+msgstr ""
+
 msgid "No entries match the filter."
 msgstr ""
 
@@ -641,11 +716,17 @@ msgstr ""
 msgid "One of the selected roles does not exist any more."
 msgstr ""
 
+msgid "Only a published version is replaced by another one."
+msgstr ""
+
 #, python-format
 msgid "Only the first %(n)s pages are shown; make the query more specific to see the rest."
 msgstr ""
 
 msgid "Open sessions"
+msgstr ""
+
+msgid "Or unpublish the document first; then the version can be deleted on its own."
 msgstr ""
 
 #, python-format
@@ -716,6 +797,9 @@ msgid "Reader"
 msgstr ""
 
 msgid "Readers keep seeing the published version until the new one is published."
+msgstr ""
+
+msgid "Reason"
 msgstr ""
 
 msgid ""
@@ -797,6 +881,9 @@ msgid "Show"
 msgstr ""
 
 msgid "Show archived documents"
+msgstr ""
+
+msgid "Show archived documents too"
 msgstr ""
 
 msgid "Size"
@@ -890,9 +977,24 @@ msgstr ""
 msgid "The description is too long (at most %(n)s characters)."
 msgstr ""
 
+#, python-format
+msgid ""
+"The document and its %(num)d version are removed for good: the file, the extracted text, the "
+"search index entries and the category assignments. This cannot be undone. Backups keep them until"
+" they are rotated. The audit log keeps the identifiers, the version numbers and the reason."
+msgid_plural ""
+"The document and its %(num)d versions are removed for good: the files, the extracted text, the "
+"search index entries and the category assignments. This cannot be undone. Backups keep them until"
+" they are rotated. The audit log keeps the identifiers, the version numbers and the reason."
+msgstr[0] ""
+msgstr[1] ""
+
 msgid ""
 "The document contains no text. It can be downloaded; search finds it only by its title, file name"
 " and e-mail headers."
+msgstr ""
+
+msgid "The document does not exist (it may have been deleted already)."
 msgstr ""
 
 msgid "The document does not exist or you cannot see it."
@@ -915,6 +1017,9 @@ msgid "The document is password protected. Upload a copy without a password."
 msgstr ""
 
 msgid "The document was archived."
+msgstr ""
+
+msgid "The document was deleted permanently."
 msgstr ""
 
 msgid "The document was published."
@@ -963,6 +1068,12 @@ msgstr ""
 msgid "The file needs more memory to process than allowed."
 msgstr ""
 
+msgid ""
+"The file of this version, its extracted text and its search index entries are removed for good; "
+"this cannot be undone. Backups keep them until they are rotated. The audit log keeps the "
+"identifiers, the version number and the reason."
+msgstr ""
+
 msgid "The file unpacks to much more data than allowed (possible archive bomb)."
 msgstr ""
 
@@ -976,6 +1087,9 @@ msgstr ""
 msgid ""
 "The form could not be accepted because its security token is missing or has expired, for example "
 "when the page was open across a login or logout. Nothing was changed."
+msgstr ""
+
+msgid "The group has changed in the meantime. Check it again and repeat the action."
 msgstr ""
 
 msgid "The group was not found in Active Directory."
@@ -1033,7 +1147,13 @@ msgstr ""
 msgid "The title must not be empty."
 msgstr ""
 
+msgid "The version does not exist (it may have been deleted already)."
+msgstr ""
+
 msgid "The version does not exist."
+msgstr ""
+
+msgid "The version was deleted permanently."
 msgstr ""
 
 msgid "These users hold the role and will lose its permissions:"
@@ -1054,6 +1174,9 @@ msgstr ""
 msgid "This is the last active administrator; the Admin role must stay."
 msgstr ""
 
+msgid "This is the only version of the document. Delete the whole document instead."
+msgstr ""
+
 msgid "This role is assigned to users; confirm to delete it."
 msgstr ""
 
@@ -1064,6 +1187,19 @@ msgid ""
 msgstr ""
 
 msgid "This version is already published. Check the document and try again."
+msgstr ""
+
+msgid ""
+"This version is published. Choose another version to publish instead, or unpublish the document "
+"first."
+msgstr ""
+
+msgid "This version is published. Publish instead:"
+msgstr ""
+
+msgid ""
+"This version is published. Unpublish the document first, or ask someone who may publish it to "
+"choose another version."
 msgstr ""
 
 msgid "Time"
@@ -1083,6 +1219,17 @@ msgstr ""
 msgid "To"
 msgstr ""
 
+#, python-format
+msgid "To confirm, type the beginning of the document ID: %(short)s"
+msgstr ""
+
+#, python-format
+msgid "To confirm, type the number of the version (%(no)s)"
+msgstr ""
+
+msgid "To hide the document but keep it, archive it instead (reversible)."
+msgstr ""
+
 msgid "Too many failed attempts. Try again in a few minutes."
 msgstr ""
 
@@ -1095,6 +1242,14 @@ msgstr ""
 
 #, python-format
 msgid "Type at least %(n)s characters."
+msgstr ""
+
+#, python-format
+msgid "Type the beginning of the document ID (%(short)s) to confirm."
+msgstr ""
+
+#, python-format
+msgid "Type the number of the version (%(no)s) to confirm."
 msgstr ""
 
 msgid "Unknown action."
@@ -1209,6 +1364,9 @@ msgstr ""
 
 #, python-format
 msgid "attempts: %(n)s"
+msgstr ""
+
+msgid "choose a version"
 msgstr ""
 
 msgid "content"

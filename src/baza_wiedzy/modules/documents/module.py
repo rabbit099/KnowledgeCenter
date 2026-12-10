@@ -30,7 +30,11 @@ manifest = ModuleManifest(
             ),
             requires=("documents.read_drafts",),
         ),
-        Permission("documents.delete", N_("Hard-delete documents (GDPR/RODO erasure)")),
+        Permission(
+            "documents.delete",
+            N_("Delete versions and documents permanently (duplicates, GDPR/RODO erasure)"),
+            requires=("documents.read_drafts",),
+        ),
         Permission("categories.manage", N_("Create, rename, delete categories")),
     ),
     menu=(
@@ -47,10 +51,18 @@ manifest = ModuleManifest(
             order=35,
             section="admin",
         ),
+        MenuItem(
+            label=N_("Duplicates"),
+            path="/admin/duplicates",
+            permission="documents.edit_any",
+            order=36,
+            section="admin",
+        ),
     ),
     routers=(
         "baza_wiedzy.modules.documents.routes:router",
         "baza_wiedzy.modules.documents.admin_routes:router",
+        "baza_wiedzy.modules.documents.admin_routes:duplicates_router",
     ),
     templates="baza_wiedzy.modules.documents",
     migrations_branch="documents",
