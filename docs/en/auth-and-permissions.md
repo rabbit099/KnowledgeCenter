@@ -1,6 +1,6 @@
 # Authentication, permissions and audit
 
-> Applies to: v0.5.1 · Last reviewed: 2026-12-07
+> Applies to: v0.5.1 · Last reviewed: 2026-12-10
 
 ## Authentication
 
@@ -100,13 +100,13 @@ Permissions are fixed codes defined in the application. Roles are sets of permis
 | Code | Allows |
 |---|---|
 | `documents.read` | Search, view and download published documents |
-| `documents.upload` | Upload documents (they start as drafts); new versions, title and description of own documents |
+| `documents.upload` | Upload documents (they start as drafts); new versions, title, description and categories of own documents |
 | `documents.publish` | Publish and unpublish own documents |
 | `documents.publish_any` | Publish and unpublish documents uploaded by others |
 | `documents.read_drafts` | See and find all drafts |
-| `documents.edit_any` | New versions, title and description, archive and restore documents of others |
+| `documents.edit_any` | New versions, title, description, categories, archive and restore documents of others |
 | `documents.delete` | Hard-delete documents (GDPR/RODO erasure) |
-| `categories.manage` | Create, rename, delete categories |
+| `categories.manage` | Create, rename, delete categories ("Administracja → Kategorie"; assigning them to documents is editing a document, see below) |
 | `users.manage` | Manage users, assign roles, revoke sessions |
 | `roles.manage` | Create and edit roles, map AD groups to roles |
 | `audit.view` | View the audit log |
@@ -192,11 +192,13 @@ Allowed but not permitted: 403 with a message. If the status changed after the p
 
 | Action | Own document | Other people's document |
 |---|---|---|
-| Wgraj nową wersję, Edytuj tytuł i opis | `documents.upload` | `documents.edit_any` |
+| Wgraj nową wersję, Edytuj tytuł, opis i kategorie | `documents.upload` | `documents.edit_any` |
 | Opublikuj tę wersję (also restoring an older version) | `documents.publish` | `documents.publish_any` |
 | Version history, download of any version | the owner | `documents.read_drafts` |
 
 Everyone else sees only the published version (number and publication date); another version's download or extracted text answers 404 for them.
+
+Categories (ADR-037): everyone who sees a document sees its categories. The admin page "Kategorie" needs `categories.manage` only (a role with just that code sees "Administracja" with that one page); it does not allow assigning categories to documents. The search facet counts only documents the user can find, so it never reveals other people's drafts.
 
 ## Audit log
 
@@ -212,9 +214,10 @@ Actions recorded since Phase 1:
 | AD mapping | `ad_map.create` (`verification`), `ad_map.delete` |
 | Audit | `audit.export` (`filters`, `rows`, `truncated`) |
 | Documents | `document.upload` (`version_id`, `sha256`, `size_bytes`, `kind`, for a new version also `version_no`; no file name, no note, no content), `document.reprocess` (`version_id`, `sha256`; actor `cli` from the command line), `document.ocr_request` (`version_id`, `pages`, `source`: `button`, `cli`, `cli_override` for `--ignore-page-limit`, or `relevance` from `make relevance OCR=1` on a development stack; the automatic start is not audited), `document.ocr_cancel` (`version_id`, `pages`), `document.publish`, `document.publish_version` (`version_id`, `previous_version_id`), `document.unpublish`, `document.archive`, `document.restore` (`version_id`, `from`, `to`), `document.metadata_change` (`fields`: `title`, `description`; never the values), `document.download` (`version_id`, `version_no`; only completed checks, a refused download is not recorded) |
+| Categories | `category.create` (`name`), `category.rename` (`before`, `after`), `category.delete` (`name`, `assignments`); `document.categories_change` (`added`, `removed`: category IDs; `source`: `page` or `cli`, actor `cli` from the command line), no category names and no titles |
 | Command line | `cli.create_admin`, `cli.reset_password`, `cli.unlock_login` (actor `cli`) |
 
-Password resets from the command line: `user.password_reset_cli` (`username`, `revoked_sessions`). Searches are not audited and search phrases are never stored (ADR-025). Further document actions (`delete`, categories) are added in the next stages of Phase 5.
+Password resets from the command line: `user.password_reset_cli` (`username`, `revoked_sessions`). Searches are not audited and search phrases are never stored (ADR-025). Further document actions (`delete`) are added in the next stages of Phase 5.
 
 **Viewer** `/admin/audit` (permission `audit.view`, menu "Dziennik audytu"): newest first, 50 per page, filters by date range (local days, Europe/Warsaw), actor (contains), action (exact name, or a prefix ending with a dot such as `role.`), object (type or id, contains). `details` is shown as escaped key–value pairs (nested keys as `before.name`, lists comma-separated), never as raw JSON.
 

@@ -1,6 +1,6 @@
 # Dziennik zmian
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-10
 
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowanie: [SemVer](https://semver.org/lang/pl/).
 
@@ -10,18 +10,20 @@ Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowan
 - **Wersje** (Faza 5 etap A, ADR-036): „Wgraj nową wersję” na stronie dokumentu (właściciel z `documents.upload` albo `documents.edit_any`) z opcjonalną notatką; historia wersji (numer, data, kto, plik, przetwarzanie, notatka) z „Pobierz” i „Opublikuj tę wersję” dla właściciela i osób z `documents.read_drafts`. Nowa wersja opublikowanego dokumentu czeka: czytelnicy widzą i znajdują opublikowaną wersję, dopóki nowa nie zostanie opublikowana. Przywrócenie starszej wersji = jej ponowna publikacja (bez kopii pliku). Czytelnicy widzą numer i datę publikacji opublikowanej wersji. „Moje dokumenty” oznaczają opublikowane dokumenty, których nowsza wersja czeka na publikację (właściciel i `documents.publish_any`).
 - **Tytuł i opis** edytowalne na stronie dokumentu (te same osoby co przy nowych wersjach); opis jest widoczny na stronie dokumentu i nie jest przeszukiwany.
 - Audyt: `document.publish_version` (`version_id`, `previous_version_id`), `document.metadata_change` (`fields`); `document.upload` nowej wersji i `document.download` mają `version_no`.
+- **Kategorie** (Faza 5 etap B, ADR-037): płaska lista prowadzona w „Administracja → Kategorie” (`categories.manage`; nazwy unikalne bez względu na wielkość liter i polskie znaki; usunięcie używanej kategorii wymaga potwierdzenia i zdejmuje przypisania); wiele kategorii na dokument, przypisywanych w „Edytuj tytuł, opis i kategorie” (właściciel z `documents.upload` albo `documents.edit_any`); etykiety na stronie dokumentu i w wynikach wyszukiwania; filtr „Kategoria” (dowolna z wybranych albo „bez kategorii”) i faseta „Kategorie w wynikach” licząca tylko dokumenty, które użytkownik może znaleźć; `baza-wiedzy categories list | assign` do zbiorczego przypisywania (np. import). Audyt: `category.create`, `category.rename`, `category.delete` (`assignments`), `document.categories_change` (tylko identyfikatory kategorii).
 - `search-check` zgłasza wiersze indeksu zapisane przed ostatnią edycją tytułu albo opisu („title or description changed after indexing”); `reindex-search --missing` i start workera indeksują je ponownie.
 
 ### Changed
 - Indeks wyszukiwania zawiera tylko najnowszą i opublikowaną wersję każdego dokumentu; wiersze starszych wersji są usuwane (ich tekst zostaje w ingestion, więc ponowna publikacja nie wymaga nowej ekstrakcji). Po aktualizacji start workera usuwa takie wiersze, jeśli istnieją; `search-check` pokazuje je jako „indexed but no longer extracted or an older version”.
 - Po publikacji albo zmianie tytułu worker indeksuje dokument ponownie (aktor `search.refresh_document` we własnej kolejce `search`, brany przed czekającymi ekstrakcjami): wyniki wyszukiwania pokazują nową wersję albo tytuł kilka sekund później.
 - Czekający OCR wersji, która przestaje być najnowsza, jest zatrzymywany; `baza-wiedzy ocr --pending` pomija wersje, które nie są ani najnowsze, ani opublikowane.
-- `make perf` generuje wersje (około 20% dokumentów z 2–3) i mierzy sprzątanie indeksu.
-
+- „Administracja” jest widoczna dla każdego, kto może otworzyć dowolną stronę panelu, także strony modułów (rola z samym `categories.manage` dostaje „Kategorie”).
+- `make perf` generuje wersje (około 20% dokumentów z 2–3) i mierzy sprzątanie indeksu; generuje też 12 kategorii (1–3 na około 90% dokumentów) i mierzy filtr kategorii i fasetę.
 - Usługa `worker` obsługuje kolejki `ingestion` i `search` (`docker-compose.yml`); `/ready` zgłasza `worker` jako niegotowy z `no heartbeat for queue search`, dopóki nie działa worker z nową komendą. Odświeżenie zwykle trwa poniżej sekundy, a przy zajętym workerze tylko kilka sekund; w tym czasie przywrócona starsza wersja nie jest znajdowana przez wyszukiwarkę.
 
 ### Database
-- `documents_0007`: `doc_versions.note`, `doc_documents.metadata_changed_at` (dopuszczają NULL, tylko expand; 0.5.x działa na nowym schemacie). Głowy: `core_0003`, `documents_0007`, `ingestion_0002`, `search_0003`. Reindeksacja niepotrzebna.
+- `documents_0007`: `doc_versions.note`, `doc_documents.metadata_changed_at` (dopuszczają NULL, tylko expand; 0.5.x działa na nowym schemacie). Reindeksacja niepotrzebna.
+- `documents_0008`: tabele `doc_categories`, `doc_document_categories` (tylko expand; 0.5.x działa na nowym schemacie). Głowy: `core_0003`, `documents_0008`, `ingestion_0002`, `search_0003`. Reindeksacja niepotrzebna (kategorii nie ma w indeksie wyszukiwania).
 
 ## [0.5.1] - 2026-12-07
 

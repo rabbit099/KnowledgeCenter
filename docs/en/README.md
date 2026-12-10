@@ -1,6 +1,6 @@
 # Baza Wiedzy — Documentation (English)
 
-> Applies to: v0.5.1 · Last reviewed: 2026-12-07
+> Applies to: v0.5.1 · Last reviewed: 2026-12-10
 
 Baza Wiedzy ("Knowledge Base", working name) is an internal web application. People upload documents (PDF, DOCX, DOC, TXT, EML, MSG); the system reads their text (OCR for scans) and finds documents containing a typed phrase. It runs in Docker on a Linux server.
 
@@ -72,7 +72,7 @@ Tick items when they are finished and documented.
 
 ### Phase 5 — Document lifecycle
 - [x] Versions, publishing a chosen version (draft / published / archived: Phase 3)
-- [ ] Categories, and the category filter in search
+- [x] Categories, and the category filter in search
 - [ ] Preview in the browser (stretch goal; ADR-025: separate origin or a careful CSP assessment)
 - [x] Editing the title or metadata reindexes `srch_documents` of the version (an event or a call through `search`)
 - [x] Remove index rows of versions that are neither the latest nor the published one

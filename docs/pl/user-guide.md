@@ -1,6 +1,6 @@
 # Przewodnik użytkownika — wgrywanie i wyszukiwanie
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-10
 
 Jak wgrywać dokumenty, jak je znajdować, co wyszukiwanie potrafi, a czego nie, kto widzi co i co uruchamia administrator. Szczegóły techniczne (indeksy, ranking, pomiary): [search.md](search.md).
 
@@ -25,6 +25,8 @@ Wgrywanie działa także z wyłączonym JavaScriptem (bez przeciągania i bez sp
 **Wersje** (tabela „Wersje”, dla właściciela i administratorów): każda wersja z numerem, datą, osobą, która ją wgrała, plikiem, przetwarzaniem i notatką; „Pobierz” pobiera tę wersję; „Opublikuj tę wersję” sprawia, że czytelnicy widzą właśnie ją. Żeby wrócić do starszej wersji, opublikuj ją ponownie: nic nie jest kopiowane, numery zostają. Wyszukiwanie pokazuje opublikowaną wersję w ciągu kilku sekund (zwykle poniżej sekundy). W tym krótkim czasie przywróconej starszej wersji może brakować w wynikach wyszukiwania; strona dokumentu i pobieranie działają od razu.
 
 **Tytuł i opis** („Edytuj tytuł i opis”): te same osoby co przy nowych wersjach. Opis jest widoczny na stronie dokumentu; wyszukiwanie go nie przeszukuje. Nowy tytuł wyszukiwanie znajduje kilka sekund później.
+
+**Kategorie** (w tym samym formularzu, „Edytuj tytuł, opis i kategorie”; te same osoby): zaznacz dowolnie wiele kategorii z listy prowadzonej przez administratorów. Każdy, kto widzi dokument, widzi jego kategorie: na stronie dokumentu i jako etykiety w wynikach wyszukiwania. Zmiana działa w wyszukiwaniu od razu (bez ponownego indeksowania).
 
 ### Wyszukiwanie
 
@@ -65,13 +67,14 @@ Wyniki są grupowane po dokumencie, od najlepszego (trafienie w tytule albo tema
 - typ, nazwę pliku, datę (mail: data wysłania, pozostałe: data wgrania) oraz, dla użytkowników pracujących z cudzymi dokumentami, autora;
 - gdzie jest najlepsze trafienie („strona 7”, „załącznik: umowa.pdf › strona 2”) i fragment z podświetlonymi słowami; „Dopasowanie w tytule, nazwie pliku albo nagłówkach maila”, gdy pasowały tylko one;
 - „tekst z OCR”, gdy trafienie jest w tekście odczytanym ze skanu: słowa, a zwłaszcza numery, mogą tam zawierać błędy rozpoznania, więc sprawdzaj je w oryginale (przy tych samych słowach dokument z prawdziwym tekstem jest wyżej niż skan);
-- „szkic” albo „zarchiwizowany”, gdy dokument nie jest opublikowany.
+- „szkic” albo „zarchiwizowany”, gdy dokument nie jest opublikowany;
+- kategorie dokumentu jako etykiety.
 
 Strona podaje, ile dokumentów znaleziono; 20 na stronę, linki do stron na dole, najwyżej 50 stron (aby zobaczyć dalej, doprecyzuj zapytanie).
 
 ### Filtry i sortowanie
 
-Pod „Filtry i sortowanie”: typ pliku (PDF, Word, e-mail, tekst), język tekstu, data od/do, „Pokaż zarchiwizowane” (tylko dla osób, które mogą widzieć zarchiwizowane), sortowanie według trafności albo daty (od najnowszych). Filtr autora widzą tylko użytkownicy pracujący z cudzymi dokumentami (Admin i role publikujące albo edytujące cudze dokumenty). Każdy filtr jest częścią adresu strony, więc wyszukiwanie można zapisać w zakładkach albo wysłać koledze (który zobaczy tylko to, do czego ma prawo).
+Pod „Filtry i sortowanie”: typ pliku (PDF, Word, e-mail, tekst), język tekstu, data od/do, „Pokaż zarchiwizowane” (tylko dla osób, które mogą widzieć zarchiwizowane), sortowanie według trafności albo daty (od najnowszych). Filtr autora widzą tylko użytkownicy pracujący z cudzymi dokumentami (Admin i role publikujące albo edytujące cudze dokumenty). Kategoria („Kategoria (dowolna z wybranych)”): dokumenty z dowolną z zaznaczonych kategorii; „bez kategorii” znajduje dokumenty bez kategorii i działa tylko wtedy, gdy nie zaznaczono żadnej kategorii. Nad wynikami „Kategorie w wynikach” liczy znalezione dokumenty w każdej kategorii, ze wszystkich stron wyników (tylko dokumenty, które możesz widzieć); kliknięcie zawęża wyniki do tej kategorii, „wszystkie kategorie” usuwa filtr. Każdy filtr jest częścią adresu strony, więc wyszukiwanie można zapisać w zakładkach albo wysłać koledze (który zobaczy tylko to, do czego ma prawo).
 
 ### Czego wyszukiwanie nie potrafi
 
@@ -134,6 +137,7 @@ OCR działa w usłudze `ocr-worker`, jeden dokument naraz, najkrótszy najpierw;
 ### Użytkownicy i dostęp
 
 - Kto widzi autorów: posiadacze `documents.read_drafts`, `documents.publish_any` albo `documents.edit_any` (ADR-030). Edytor ról przy dwóch ostatnich wymaga też `documents.read_drafts`.
+- Kategorie: „Administracja → Kategorie” (`categories.manage`, domyślnie Admin): dodawanie, zmiana nazwy, usuwanie. Nazwy są unikalne bez względu na wielkość liter i polskie znaki („Umowy” = „umowy”, „Łódź” = „Lodz”), najwyżej 60 znaków. Usunięcie kategorii używanej przez dokumenty wymaga potwierdzenia i zdejmuje ją z tych dokumentów (dokumenty zostają). Zbiorcze przypisanie, np. po imporcie: `baza-wiedzy categories assign` ([deployment-operations.md](deployment-operations.md#przetwarzanie-dokumentów-przewodnik-operatora)).
 - Konta: `baza-wiedzy users list` i `baza-wiedzy users set-password <login>` (tylko konta lokalne); zobacz [auth-and-permissions.md](auth-and-permissions.md#lokalny-administrator-awaryjny).
 
 ### Kontrola prywatności

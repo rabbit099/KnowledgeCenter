@@ -1,6 +1,6 @@
 # Wyszukiwanie
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-10
 
 Wyszukiwanie to pełnotekstowe wyszukiwanie PostgreSQL (FTS), a nie OCR. OCR tylko zamienia zeskanowane strony na tekst; potem każdy dokument jest przeszukiwany tak samo.
 
@@ -103,7 +103,7 @@ Reguła widoczności należy do modułu `documents`: `documents.services.api` ud
 
 ## Filtry i paginacja
 
-Filtry (wszystkie w adresie URL zwykłego formularza GET, stosowane w SQL `search_scope`): typ pliku (PDF, Word = DOC/DOCX, e-mail = EML/MSG, tekst = TXT), język pasującej części (`pl`, `en`, `unknown`; dopasowania tylko po metadanych są pomijane, gdy wybrano język), autor (właściciel dokumentu), data od/do (dni lokalne, Europe/Warsaw; mail: data wysłania, pozostałe: data wgrania), „Pokaż zarchiwizowane” (tylko dla użytkowników, którzy mogą widzieć zarchiwizowane). Kategorie w Fazie 5. Sortowanie: trafność albo data. Strony: `SEARCH_PAGE_SIZE` (20) wyników, numerowane linki, najwyżej `SEARCH_MAX_PAGES` (50); liczba znalezionych dokumentów jest dokładna (`count(*) OVER ()`, bez dodatkowego kosztu, bo ranking i tak czyta każde dopasowanie).
+Filtry (wszystkie w adresie URL zwykłego formularza GET, stosowane w SQL `search_scope`): typ pliku (PDF, Word = DOC/DOCX, e-mail = EML/MSG, tekst = TXT), język pasującej części (`pl`, `en`, `unknown`; dopasowania tylko po metadanych są pomijane, gdy wybrano język), autor (właściciel dokumentu), data od/do (dni lokalne, Europe/Warsaw; mail: data wysłania, pozostałe: data wgrania), „Pokaż zarchiwizowane” (tylko dla użytkowników, którzy mogą widzieć zarchiwizowane). Kategoria (ADR-037): dowolna z wybranych kategorii (OR, `EXISTS` na `doc_document_categories`) albo „bez kategorii” (działa tylko, gdy nie wybrano żadnej kategorii); kategorii nie ma w indeksie, więc przypisanie albo zmiana nazwy nie wymaga reindeksacji. Faseta: jeden obiekt JSON na wyszukiwanie, liczony w tym samym zapytaniu z tych samych pasujących dokumentów (widoczność, zapytanie, wykluczenia, filtry), więc jej liczby obejmują tylko to, co użytkownik może znaleźć, ze wszystkich stron. Sortowanie: trafność albo data. Strony: `SEARCH_PAGE_SIZE` (20) wyników, numerowane linki, najwyżej `SEARCH_MAX_PAGES` (50); liczba znalezionych dokumentów jest dokładna (`count(*) OVER ()`, bez dodatkowego kosztu, bo ranking i tak czyta każde dopasowanie).
 
 ## Limity i prywatność
 

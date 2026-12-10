@@ -1,6 +1,6 @@
 # Baza Wiedzy — Dokumentacja (polski)
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-10
 
 Baza Wiedzy (nazwa robocza) to wewnętrzna aplikacja webowa. Użytkownicy wgrywają dokumenty (PDF, DOCX, DOC, TXT, EML, MSG), system odczytuje ich tekst (OCR dla skanów) i wyszukuje dokumenty zawierające wpisaną frazę. Działa w Dockerze na serwerze z Linuksem.
 
@@ -72,7 +72,7 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 
 ### Faza 5 — Cykl życia dokumentu
 - [x] Wersje, publikacja wybranej wersji (szkic / opublikowany / zarchiwizowany: Faza 3)
-- [ ] Kategorie oraz filtr kategorii w wyszukiwaniu
+- [x] Kategorie oraz filtr kategorii w wyszukiwaniu
 - [ ] Podgląd w przeglądarce (opcjonalnie; ADR-025: osobna domena albo staranna ocena CSP)
 - [x] Edycja tytułu albo metadanych reindeksuje `srch_documents` wersji (zdarzenie albo wywołanie przez `search`)
 - [x] Usuwanie wierszy indeksu wersji, które nie są ani najnowsze, ani opublikowane

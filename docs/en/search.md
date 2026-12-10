@@ -1,6 +1,6 @@
 # Search
 
-> Applies to: v0.5.1 · Last reviewed: 2026-12-07
+> Applies to: v0.5.1 · Last reviewed: 2026-12-10
 
 Search is PostgreSQL full-text search (FTS), not OCR. OCR only produces text from scanned pages; after that, every document is searched the same way.
 
@@ -103,7 +103,7 @@ The visibility rule is owned by the `documents` module: `documents.services.api`
 
 ## Filters and pagination
 
-Filters (all in the URL of a plain GET form, applied in the SQL of `search_scope`): file type (PDF, Word = DOC/DOCX, e-mail = EML/MSG, text = TXT), language of the matching part (`pl`, `en`, `unknown`; metadata-only matches are left out when a language is chosen), author (owner of the document), date from/to (local days, Europe/Warsaw; e-mail: sending date, otherwise upload date), "Pokaż zarchiwizowane" (only for users who may see archived documents). Categories come in Phase 5. Sorting: relevance or date. Pages: `SEARCH_PAGE_SIZE` (20) results, numbered links, at most `SEARCH_MAX_PAGES` (50); the number of documents found is exact (`count(*) OVER ()`, free while ranking reads every match).
+Filters (all in the URL of a plain GET form, applied in the SQL of `search_scope`): file type (PDF, Word = DOC/DOCX, e-mail = EML/MSG, text = TXT), language of the matching part (`pl`, `en`, `unknown`; metadata-only matches are left out when a language is chosen), author (owner of the document), date from/to (local days, Europe/Warsaw; e-mail: sending date, otherwise upload date), "Pokaż zarchiwizowane" (only for users who may see archived documents). Category (ADR-037): any of the chosen categories (OR, `EXISTS` on `doc_document_categories`), or "without a category" (used only when no category is chosen); categories are not in the index, so assigning or renaming one needs no reindex. Facet: one JSON object per search, computed in the same statement from the same matching documents (visibility, query, exclusions, filters), so its numbers count only what the user can find, over all pages. Sorting: relevance or date. Pages: `SEARCH_PAGE_SIZE` (20) results, numbered links, at most `SEARCH_MAX_PAGES` (50); the number of documents found is exact (`count(*) OVER ()`, free while ranking reads every match).
 
 ## Limits and privacy
 

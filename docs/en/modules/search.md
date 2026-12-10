@@ -1,6 +1,6 @@
 # Module: search
 
-> Applies to: v0.5.1 · Last reviewed: 2026-12-07
+> Applies to: v0.5.1 · Last reviewed: 2026-12-10
 
 ## Scope
 
@@ -38,3 +38,5 @@ None of its own. Searching needs `documents.read`; seeing drafts needs `document
 Phase 0: manifest, a menu entry, an empty public interface and the migration branch `search` with `search_0001` (dictionary `pl_hunspell`, configurations `pl` and `simple_unaccent`, `depends_on` `core_0001`). The Polish dictionary spike is done (Hunspell is sufficient, ADR-016); golden tests in `tests/search_golden/` run on the real migrations (`make test-db`). Phase 3, stage B (ADR-026, ADR-027): index tables (`search_0002`, `depends_on` `ingestion_0001` and `documents_0004`), indexing by the event and at worker start, identifier normalisation (`identifiers.py`), the PostgreSQL backend (`postgres.py`: three configurations, ranking, metadata with weights and trigrams, exclusions per document, time limit with a fallback by date, snippets with sentinels), the page `/search` (permission `documents.read`) and the search field on the start page, filters, sorting, pages, CLI `search-check` and `reindex-search`, golden tests on the synthetic corpus. Settings `SEARCH_*`. Stage C: performance (20,000 and 100,000 documents).
 
 Phase 5 stage A (ADR-036): only the latest and the published version of each document are indexed; `refresh_document` after a publication or a title edit; `search-check` also reports rows indexed before the last title or description edit; uses `documents.services.api.indexable_version_ids` / `indexable_versions` / `indexable_versions_of` and `ingestion.services.api.extracted_version_ids_select`.
+
+Phase 5 stage B (ADR-037): the category filter (`SearchRequest.categories`, `uncategorised`, passed to `search_scope`) and the facet (`SearchPage.facets`, computed in the main statement from the CTE of all matching documents with `documents.services.api.category_links`); `SearchHit.categories` (labels, from `categories_of`). No index change and no reindex.

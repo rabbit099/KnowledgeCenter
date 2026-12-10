@@ -1,6 +1,6 @@
 # Moduł: documents
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-10
 
 ## Zakres
 
@@ -16,7 +16,7 @@ Nie wymaga żadnego innego modułu. Wymagany przez [ingestion](ingestion.md) i [
 
 ## Tabele
 
-`doc_categories`, `doc_documents`, `doc_versions` (w tym `processing_status` i metadane przetwarzania), `doc_email_metadata`. Zobacz [data-model.md](../data-model.md).
+`doc_categories`, `doc_document_categories`, `doc_documents`, `doc_versions` (w tym `processing_status` i metadane przetwarzania), `doc_email_metadata`. Zobacz [data-model.md](../data-model.md).
 
 ## Zdarzenia
 
@@ -42,3 +42,5 @@ Magazyn plików: pliki oryginalne i pochodne są dostępne przez interfejs magaz
 Faza 2, etap A: tabele `doc_documents`, `doc_versions`, `doc_email_metadata` (`documents_0002`); magazyn plików na wolumenie `storage`; wgrywanie z rozpoznawaniem typu po zawartości (ADR-021), limitem rozmiaru, oczyszczonymi nazwami plików i SHA-256; szkice z widocznością w SQL; strony „Moje dokumenty” (`/documents`, uprawnienie `documents.upload` albo `documents.read_drafts`), „Wgraj dokument” i strona dokumentu; ostrzeżenie o duplikacie; audyt `document.upload`; polecenie `baza-wiedzy storage-cleanup`. Etap B: przejścia statusu przetwarzania i metadane maila dla `ingestion`; strona dokumentu wczytuje wyodrębnione części z `ingestion`, gdy ten moduł jest włączony. Faza 3, etap A (ADR-025): akcje cyklu życia na stronie dokumentu — Publikuj, Cofnij publikację, Archiwizuj, Przywróć (`lifecycle.py`, `POST /documents/<id>/lifecycle`, audyt `document.publish|unpublish|archive|restore`), kolumny `published_at`, `published_by`, `archived_at` i warunek „opublikowany wymaga opublikowanej wersji” (`documents_0004`), właściciel widzi swoje dokumenty we wszystkich stanach, kolumna stanu w „Moich dokumentach”, ostrzeżenie, gdy treści nie można (w pełni) wyszukać; pobieranie oryginału (`download.py`, `GET /documents/<id>/download`, audyt `document.download`); `documents.publish_any` i `documents.edit_any` wymagają w roli `documents.read_drafts`. Wersje użytkownika, kategorie, obsługa duplikatów i podgląd w Fazie 5.
 
 Faza 5 etap A (ADR-036): „Wgraj nową wersję” (`POST /documents/<id>/versions`, jeden plik i opcjonalna notatka, `documents_0007`), historia wersji z „Pobierz” (`GET /documents/<id>/versions/<vid>/download`) i „Opublikuj tę wersję” (akcja cyklu życia `publish_version` albo `publish` z wybraną wersją dla szkicu), przywrócenie starszej wersji przez jej ponowną publikację, tytuł i opis (`POST /documents/<id>/metadata`), czytelnicy widzą numer i datę publikacji opublikowanej wersji, znacznik „nowsza wersja czeka na publikację” w „Moich dokumentach”. Kategorie, obsługa duplikatów, trwałe usuwanie i podgląd: kolejne etapy Fazy 5.
+
+Faza 5 etap B (ADR-037): płaskie kategorie (`categories.py`, `documents_0008`): strona administracyjna „Kategorie” (`admin_routes.py`, `/admin/categories`, `categories.manage`; pozycja menu administracji z manifestu), przypisywanie na stronie dokumentu w formularzu metadanych (`can_edit`), etykiety na stronie dokumentu, polecenie `baza-wiedzy categories list | assign`. Interfejs publiczny: `all_categories`, `categories_of(identyfikatory dokumentów)` (wywołujący sprawdził widoczność), `category_links()` (SQL dla fasety wyszukiwania), `sorted_categories`, `NO_CATEGORY`; `ScopeFilters.categories` / `uncategorised` filtrują `search_scope` przez `EXISTS`. Audyt `category.create|rename|delete`, `document.categories_change`.

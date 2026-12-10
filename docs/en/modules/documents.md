@@ -1,6 +1,6 @@
 # Module: documents
 
-> Applies to: v0.5.1 · Last reviewed: 2026-12-07
+> Applies to: v0.5.1 · Last reviewed: 2026-12-10
 
 ## Scope
 
@@ -16,7 +16,7 @@ Requires no other module. Required by [ingestion](ingestion.md) and [search](sea
 
 ## Tables
 
-`doc_categories`, `doc_documents`, `doc_versions` (including `processing_status` and processing metadata), `doc_email_metadata`. See [data-model.md](../data-model.md).
+`doc_categories`, `doc_document_categories`, `doc_documents`, `doc_versions` (including `processing_status` and processing metadata), `doc_email_metadata`. See [data-model.md](../data-model.md).
 
 ## Events
 
@@ -42,3 +42,5 @@ File storage: originals and derived files are accessed through a storage interfa
 Phase 2, stage A: tables `doc_documents`, `doc_versions`, `doc_email_metadata` (`documents_0002`); storage on the `storage` volume; upload with type detection by content (ADR-021), size limit, sanitised file names and SHA-256; drafts with visibility in SQL; pages "Moje dokumenty" (`/documents`, permission `documents.upload` or `documents.read_drafts`), "Wgraj dokument" and the document page; duplicate warning; audit `document.upload`; command `baza-wiedzy storage-cleanup`. Stage B: processing status transitions and e-mail metadata for `ingestion`; the document page loads the extracted parts from `ingestion` when that module is enabled. Phase 3, stage A (ADR-025): lifecycle actions on the document page — Publikuj, Cofnij publikację, Archiwizuj, Przywróć (`lifecycle.py`, `POST /documents/<id>/lifecycle`, audited `document.publish|unpublish|archive|restore`), columns `published_at`, `published_by`, `archived_at` and the check "published needs a published version" (`documents_0004`), the owner sees own documents in every state, a status column in "Moje dokumenty", a warning when the content is not (fully) searchable; download of the original (`download.py`, `GET /documents/<id>/download`, audited `document.download`); `documents.publish_any` and `documents.edit_any` require `documents.read_drafts` in a role. User versions, categories, duplicate handling and preview come in Phase 5.
 
 Phase 5 stage A (ADR-036): "Wgraj nową wersję" (`POST /documents/<id>/versions`, one file and an optional note, `documents_0007`), the version history with "Pobierz" (`GET /documents/<id>/versions/<vid>/download`) and "Opublikuj tę wersję" (lifecycle action `publish_version`, or `publish` with a chosen version for a draft), restoring an older version by publishing it again, title and description (`POST /documents/<id>/metadata`), readers see the number and publication date of the published version, the marker "nowsza wersja czeka na publikację" in "Moje dokumenty". Categories, duplicate handling, hard delete and preview: next stages of Phase 5.
+
+Phase 5 stage B (ADR-037): flat categories (`categories.py`, `documents_0008`): the admin page "Kategorie" (`admin_routes.py`, `/admin/categories`, `categories.manage`; admin menu item from the manifest), assigning on the document page in the metadata form (`can_edit`), labels on the document page, the command `baza-wiedzy categories list | assign`. Public interface: `all_categories`, `categories_of(document ids)` (the caller has checked visibility), `category_links()` (SQL for the search facet), `sorted_categories`, `NO_CATEGORY`; `ScopeFilters.categories` / `uncategorised` filter `search_scope` with `EXISTS`. Audit `category.create|rename|delete`, `document.categories_change`.

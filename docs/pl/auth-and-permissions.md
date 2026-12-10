@@ -1,6 +1,6 @@
 # Uwierzytelnianie, uprawnienia i audyt
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-10
 
 ## Uwierzytelnianie
 
@@ -100,13 +100,13 @@ Uprawnienia to stałe kody zdefiniowane w aplikacji. Role są zestawami uprawnie
 | Kod | Pozwala na |
 |---|---|
 | `documents.read` | Wyszukiwanie, podgląd i pobieranie opublikowanych dokumentów |
-| `documents.upload` | Wgrywanie dokumentów (zaczynają jako szkice); nowe wersje, tytuł i opis własnych dokumentów |
+| `documents.upload` | Wgrywanie dokumentów (zaczynają jako szkice); nowe wersje, tytuł, opis i kategorie własnych dokumentów |
 | `documents.publish` | Publikowanie i wycofywanie własnych dokumentów |
 | `documents.publish_any` | Publikowanie i wycofywanie dokumentów wgranych przez innych |
 | `documents.read_drafts` | Widzenie i wyszukiwanie wszystkich szkiców |
-| `documents.edit_any` | Nowe wersje, tytuł i opis, archiwizację i przywracanie cudzych dokumentów |
+| `documents.edit_any` | Nowe wersje, tytuł, opis, kategorie, archiwizację i przywracanie cudzych dokumentów |
 | `documents.delete` | Trwałe usuwanie dokumentów (wymóg RODO) |
-| `categories.manage` | Tworzenie, zmianę nazw i usuwanie kategorii |
+| `categories.manage` | Tworzenie, zmianę nazw i usuwanie kategorii („Administracja → Kategorie”; przypisywanie ich dokumentom to edycja dokumentu, zob. niżej) |
 | `users.manage` | Zarządzanie użytkownikami, nadawanie ról, unieważnianie sesji |
 | `roles.manage` | Tworzenie i edycję ról, mapowanie grup AD na role |
 | `audit.view` | Przeglądanie logu audytowego |
@@ -192,11 +192,13 @@ Dokument widoczny, ale brak uprawnienia: 403 z komunikatem. Jeśli stan zmienił
 
 | Akcja | Własny dokument | Cudzy dokument |
 |---|---|---|
-| Wgraj nową wersję, Edytuj tytuł i opis | `documents.upload` | `documents.edit_any` |
+| Wgraj nową wersję, Edytuj tytuł, opis i kategorie | `documents.upload` | `documents.edit_any` |
 | Opublikuj tę wersję (także przywrócenie starszej wersji) | `documents.publish` | `documents.publish_any` |
 | Historia wersji, pobranie dowolnej wersji | właściciel | `documents.read_drafts` |
 
 Pozostali widzą tylko opublikowaną wersję (numer i datę publikacji); pobranie albo wyodrębniony tekst innej wersji dają im 404.
+
+Kategorie (ADR-037): każdy, kto widzi dokument, widzi jego kategorie. Strona administracyjna „Kategorie” wymaga tylko `categories.manage` (rola z samym tym kodem widzi „Administracja” z tą jedną stroną); nie pozwala przypisywać kategorii dokumentom. Faseta w wyszukiwaniu liczy tylko dokumenty, które użytkownik może znaleźć, więc nie zdradza cudzych szkiców.
 
 ## Log audytowy
 
@@ -212,9 +214,10 @@ Akcje zapisywane od Fazy 1:
 | Mapowanie AD | `ad_map.create` (`verification`), `ad_map.delete` |
 | Audyt | `audit.export` (`filters`, `rows`, `truncated`) |
 | Dokumenty | `document.upload` (`version_id`, `sha256`, `size_bytes`, `kind`, dla nowej wersji także `version_no`; bez nazwy pliku, notatki i treści), `document.reprocess` (`version_id`, `sha256`; wykonawca `cli` z wiersza poleceń), `document.ocr_request` (`version_id`, `pages`, `source`: `button`, `cli`, `cli_override` dla `--ignore-page-limit` albo `relevance` z `make relevance OCR=1` na stosie deweloperskim; automatyczne uruchomienie nie jest audytowane), `document.ocr_cancel` (`version_id`, `pages`), `document.publish`, `document.publish_version` (`version_id`, `previous_version_id`), `document.unpublish`, `document.archive`, `document.restore` (`version_id`, `from`, `to`), `document.metadata_change` (`fields`: `title`, `description`; never the values), `document.download` (`version_id`, `version_no`; tylko po pozytywnym sprawdzeniu, odmowa nie jest zapisywana) |
+| Kategorie | `category.create` (`name`), `category.rename` (`before`, `after`), `category.delete` (`name`, `assignments`); `document.categories_change` (`added`, `removed`: identyfikatory kategorii; `source`: `page` albo `cli`, z wiersza poleceń aktor `cli`), bez nazw kategorii i tytułów |
 | Wiersz poleceń | `cli.create_admin`, `cli.reset_password`, `cli.unlock_login` (wykonawca `cli`) |
 
-Reset hasła z wiersza poleceń: `user.password_reset_cli` (`username`, `revoked_sessions`). Wyszukiwania nie są audytowane, a wyszukiwane frazy nigdy nie są zapisywane (ADR-025). Kolejne akcje dokumentów (`delete`, kategorie) dojdą w kolejnych etapach Fazy 5.
+Reset hasła z wiersza poleceń: `user.password_reset_cli` (`username`, `revoked_sessions`). Wyszukiwania nie są audytowane, a wyszukiwane frazy nigdy nie są zapisywane (ADR-025). Kolejne akcje dokumentów (`delete`) dojdą w kolejnych etapach Fazy 5.
 
 **Przeglądarka** `/admin/audit` (uprawnienie `audit.view`, menu „Dziennik audytu”): od najnowszych, 50 na stronę, filtry: zakres dat (dni lokalne, Europe/Warsaw), wykonawca (zawiera), akcja (dokładna nazwa albo prefiks zakończony kropką, np. `role.`), obiekt (typ lub identyfikator, zawiera). `details` jest pokazywane jako escapowane pary klucz–wartość (klucze zagnieżdżone jako `before.name`, listy po przecinku), nigdy jako surowy JSON.
 

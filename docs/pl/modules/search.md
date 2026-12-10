@@ -1,6 +1,6 @@
 # Moduł: search
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-10
 
 ## Zakres
 
@@ -38,3 +38,5 @@ Brak własnych. Wyszukiwanie wymaga `documents.read`; widzenie szkiców wymaga `
 Faza 0: manifest, pozycja menu, pusty interfejs publiczny i gałąź migracji `search` z `search_0001` (słownik `pl_hunspell`, konfiguracje `pl` i `simple_unaccent`, `depends_on` `core_0001`). Spike słownika polskiego wykonany (Hunspell wystarcza, ADR-016); testy wzorcowe w `tests/search_golden/` działają na prawdziwych migracjach (`make test-db`). Faza 3, etap B (ADR-026, ADR-027): tabele indeksu (`search_0002`, `depends_on` `ingestion_0001` i `documents_0004`), indeksowanie po zdarzeniu i przy starcie workera, normalizacja identyfikatorów (`identifiers.py`), backend PostgreSQL (`postgres.py`: trzy konfiguracje, ranking, metadane z wagami i trigramami, wykluczenia na poziomie dokumentu, limit czasu z wynikami zapasowymi według daty, fragmenty z wartownikami), strona `/search` (uprawnienie `documents.read`) i pole wyszukiwania na stronie głównej, filtry, sortowanie, strony, CLI `search-check` i `reindex-search`, testy golden na syntetycznym korpusie. Ustawienia `SEARCH_*`. Etap C: wydajność (20 000 i 100 000 dokumentów).
 
 Faza 5 etap A (ADR-036): indeksowana jest tylko najnowsza i opublikowana wersja każdego dokumentu; `refresh_document` po publikacji albo edycji tytułu; `search-check` zgłasza też wiersze zaindeksowane przed ostatnią edycją tytułu albo opisu; używa `documents.services.api.indexable_version_ids` / `indexable_versions` / `indexable_versions_of` oraz `ingestion.services.api.extracted_version_ids_select`.
+
+Faza 5 etap B (ADR-037): filtr kategorii (`SearchRequest.categories`, `uncategorised`, przekazywane do `search_scope`) i faseta (`SearchPage.facets`, liczona w głównym zapytaniu z CTE wszystkich pasujących dokumentów przez `documents.services.api.category_links`); `SearchHit.categories` (etykiety, z `categories_of`). Bez zmian indeksu i bez reindeksacji.
