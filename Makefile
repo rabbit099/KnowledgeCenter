@@ -37,13 +37,18 @@ build: _need-docker ## Build the images
 # actionlint (with shellcheck for run: scripts) from its image, pinned by digest (ADR-015).
 ACTIONLINT := rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 
-lint: lint-workflows ## ruff, mypy, import boundaries, GitHub workflows
+lint: lint-workflows lint-shell ## ruff, mypy, import boundaries, GitHub workflows, shell scripts
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run --all-extras mypy
 	uv run lint-imports
 
 .PHONY: lint-workflows
+.PHONY: lint-shell
+lint-shell: ## Check scripts/*.sh with shellcheck (from the pinned actionlint image)
+	@command -v docker >/dev/null 2>&1 || { echo "Docker is needed for shellcheck (it comes from the actionlint image)."; exit 1; }
+	docker run --rm -v "$(CURDIR):/repo:ro" -w /repo --entrypoint shellcheck $(ACTIONLINT) scripts/*.sh
+
 lint-workflows: ## Check .github/workflows/*.yml with actionlint (Docker); dependabot.yml: make test
 	@command -v docker >/dev/null 2>&1 || { echo "Docker is needed for actionlint (workflow check). Install Docker, or run the YAML checks alone: uv run pytest tests/unit/test_github_config.py"; exit 1; }
 	docker run --rm -v "$(CURDIR):/repo:ro" -w /repo $(ACTIONLINT) -no-color

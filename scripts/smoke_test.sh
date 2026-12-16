@@ -38,6 +38,10 @@ HTTP_PORT="${SMOKE_HTTP_PORT:-18080}"
 PROJECT="baza-wiedzy-smoke"
 SKIP_BUILD="${SMOKE_SKIP_BUILD:-0}"
 
+for tool in age age-keygen flock; do  # the backup step (ADR-041)
+    command -v "$tool" >/dev/null 2>&1 || { echo "$tool is not installed (Debian/Ubuntu: apt-get install age util-linux)."; exit 1; }
+done
+
 secret() { python3 -c 'import secrets; print(secrets.token_urlsafe(24))'; }
 
 if [ "$SKIP_BUILD" != "1" ]; then
@@ -76,7 +80,7 @@ ENV
 
 compose() { docker compose -p "$PROJECT" -f docker-compose.yml --env-file "$ENV_FILE" "$@"; }
 
-# shellcheck disable=SC2317  # invoked through trap
+# shellcheck disable=SC2317,SC2329  # invoked through trap
 cleanup() {
     status=$?
     if [ "$status" -ne 0 ]; then
@@ -84,6 +88,7 @@ cleanup() {
         compose ps -a || true
         compose logs --no-color --tail 50 || true
     fi
+    [ -z "${BK_WORK:-}" ] || rm -rf "$BK_WORK"  # synthetic backup keys and backups
     if [ "${SMOKE_KEEP:-0}" = "1" ] && [ "$status" -eq 0 ]; then
         echo "==> SMOKE_KEEP=1: the stack keeps running for inspection. Remove it with:"
         echo "    docker compose -p $PROJECT -f docker-compose.yml --env-file $ENV_FILE down -v && rm -f $ENV_FILE"
@@ -240,7 +245,7 @@ upload_and_wait() {  # upload_and_wait <file> <name> <content type>
     for _ in $(seq 60); do
         fragment="$(curl -sk -c "$JAR" -b "$JAR" -H "HX-Request: true" "$BASE$doc_path/status")"
         case "$fragment" in
-            *badge-done*) processed=done; break ;;
+            *badge-done*) processed="done"; break ;;
             *badge-failed*) processed=failed; break ;;
         esac
         sleep 2
@@ -389,7 +394,7 @@ expect "Uruchom OCR" 303 "$(status -X POST "$BASE/ingestion/versions/$HOLD_VERSI
 processed=""
 for _ in $(seq 60); do
     case "$(curl -sk -c "$JAR" -b "$JAR" -H "HX-Request: true" "$BASE$HOLD_DOC/status")" in
-        *badge-done*) processed=done; break ;;
+        *badge-done*) processed="done"; break ;;
     esac
     sleep 2
 done
@@ -641,8 +646,96 @@ compose logs --no-color proxy 2>&1 | grep '/documents?\[removed\]' >/dev/null \
     || { echo "FAILED: the proxy access log does not show the filtered request"; exit 1; }
 echo "    proxy, app, worker, ocr-worker, db logs: no search phrase; proxy log: no file name, no CSRF token"
 
+echo "==> Backup (ADR-041): encrypted dump and originals, verification, status.json, remote hook, failures"
+# Synthetic keys and directories outside the repository, removed by cleanup().
+BK_WORK="$(mktemp -d)"
+mkdir -p "$BK_WORK/keys" "$BK_WORK/remote"
+age-keygen -o "$BK_WORK/keys/admin.key" 2>/dev/null
+age-keygen -o "$BK_WORK/keys/spare.key" 2>/dev/null
+{ age-keygen -y "$BK_WORK/keys/admin.key"; age-keygen -y "$BK_WORK/keys/spare.key"; } > "$BK_WORK/keys/recipients.txt"
+backup() { BACKUP_DIR="$BK_WORK/backups" BACKUP_AGE_RECIPIENTS="$BK_WORK/keys/recipients.txt" \
+    ./scripts/backup.sh "$@" --env-file "$ENV_FILE" --project "$PROJECT"; }
+bk_expect() {  # bk_expect <label> <wanted exit code> <command...>
+    local label="$1" wanted="$2" got=0
+    shift 2
+    "$@" >> "$BK_WORK/output.log" 2>&1 || got=$?
+    [ "$got" = "$wanted" ] || { echo "FAILED: $label: exit $got, expected $wanted"; tail -n 5 "$BK_WORK/output.log"; exit 1; }
+    echo "    $label: exit $got"
+}
+bk_expect "backup --dry-run" 0 backup --dry-run
+[ ! -e "$BK_WORK/backups" ] || { echo "FAILED: --dry-run wrote to BACKUP_DIR"; exit 1; }
+# shellcheck disable=SC2016  # $1 is expanded by the hook's own shell
+BACKUP_REMOTE_CMD='cp -R "$1" "'"$BK_WORK"'/remote/"' bk_expect "backup with a remote copy (local directory)" 0 backup
+BK_DIR="$(find "$BK_WORK/backups" -mindepth 1 -maxdepth 1 -type d -name '2*' | head -n 1)"
+for f in db.dump.age files.tar.age manifest.json SHA256SUMS; do
+    [ -f "$BK_DIR/$f" ] || { echo "FAILED: backup file $f missing"; exit 1; }
+done
+[ "$(stat -c %a "$BK_DIR/db.dump.age")" = 600 ] || { echo "FAILED: backup files are not 0600"; exit 1; }
+cmp -s "$BK_DIR/SHA256SUMS" "$BK_WORK/remote/$(basename "$BK_DIR")/SHA256SUMS" \
+    || { echo "FAILED: the remote copy differs"; exit 1; }
+bk_expect "verify with the spare key (decrypt, pg_restore --list, tar -t)" 0 \
+    backup verify "$BK_DIR" --identity "$BK_WORK/keys/spare.key"
+WANT="$(psql_app "SELECT count(*) FROM doc_versions")"
+GOT="$(sed -n 's/^  "versions": \([0-9]*\),$/\1/p' "$BK_DIR/manifest.json")"
+[ "$WANT" = "$GOT" ] || { echo "FAILED: manifest has $GOT versions, database $WANT"; exit 1; }
+if ! { grep '"last_exit_code": 0,' "$BK_WORK/backups/status.json" >/dev/null \
+        && grep '"remote": "ok",' "$BK_WORK/backups/status.json" >/dev/null; }; then
+    echo "FAILED: status.json does not show a successful run with remote ok"; exit 1
+fi
+AGE_S="$(backup status --age-seconds)"
+[ "$AGE_S" -lt 300 ] || { echo "FAILED: status --age-seconds = $AGE_S"; exit 1; }
+cp -R "$BK_DIR" "$BK_WORK/tampered"
+printf 'x' >> "$BK_WORK/tampered/files.tar.age"
+bk_expect "verify of a changed backup" 4 backup verify "$BK_WORK/tampered"
+bk_expect "invalid input: unknown option" 2 backup --no-such-option
+printf '%s\n' "$(head -n 1 "$BK_WORK/keys/recipients.txt")" > "$BK_WORK/keys/one.txt"
+bk_expect "invalid input: only one recipient" 2 env BACKUP_AGE_RECIPIENTS="$BK_WORK/keys/one.txt" \
+    ./scripts/backup.sh --env-file "$ENV_FILE" --project "$PROJECT"
+bk_expect "invalid input: BACKUP_DIR inside the project" 2 env BACKUP_DIR="$PWD/backups" \
+    ./scripts/backup.sh --env-file "$ENV_FILE" --project "$PROJECT"
+( exec 8>"$BK_WORK/backups/.lock"; flock 8; sleep 15 ) &
+LOCK_PID=$!
+sleep 1
+bk_expect "a second backup while one runs" 5 backup
+kill "$LOCK_PID" 2>/dev/null || true; wait "$LOCK_PID" 2>/dev/null || true
+sleep 1  # a new backup directory needs a new second
+BACKUP_REMOTE_CMD=false bk_expect "remote copy fails (backup kept, exit 3)" 3 backup
+grep '"remote": "failed",' "$BK_WORK/backups/status.json" >/dev/null \
+    || { echo "FAILED: status.json does not show the failed remote copy"; exit 1; }
+# Damaged storage: an original of an existing version is gone -> the backup fails.
+GONE="$(psql_app "SELECT storage_key FROM doc_versions ORDER BY id LIMIT 1")"
+compose exec -T app sh -c "rm -f /data/storage/originals/${GONE:0:2}/${GONE:2:2}/$GONE"
+bk_expect "an original missing for an existing version" 1 backup
+GONE_ID="$(psql_app "SELECT id FROM doc_versions WHERE storage_key = '$GONE'")"
+grep -F "$GONE_ID" "$BK_WORK/output.log" >/dev/null \
+    || { echo "FAILED: the ID of the version without its file is not reported"; exit 1; }
+if ! { grep '"last_exit_code": 1,' "$BK_WORK/backups/status.json" >/dev/null \
+        && grep '"last_success_dir": "2' "$BK_WORK/backups/status.json" >/dev/null; }; then
+    echo "FAILED: status.json lost the last success after a failed run"; exit 1
+fi
+[ -z "$(find "$BK_WORK/backups" -maxdepth 1 -name '.partial-*')" ] || { echo "FAILED: a failed run left a .partial directory"; exit 1; }
+# No file name, title or e-mail subject in the output, the manifest or the status file.
+psql_app "SELECT original_filename FROM doc_versions UNION SELECT title FROM doc_documents" > "$BK_WORK/names"
+find "$BK_WORK/backups" "$BK_WORK/remote" -name manifest.json > "$BK_WORK/manifests"
+[ -s "$BK_WORK/manifests" ] || { echo "FAILED: no manifest left to check"; exit 1; }
+while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    case "$PROJECT $PREFIX $VERSION" in
+        *"$name"*) continue ;;  # a synthetic title like "smoke" is part of the project name
+    esac
+    rc=0
+    # shellcheck disable=SC2046  # one path per line, no spaces (mktemp)
+    grep -F -- "$name" "$BK_WORK/output.log" "$BK_WORK/backups/status.json" $(cat "$BK_WORK/manifests") >/dev/null || rc=$?
+    case "$rc" in
+        0) echo "FAILED: a file name or title (synthetic: \"$name\") appears in the backup output, manifest or status"; exit 1 ;;
+        1) ;;
+        *) echo "FAILED: the file name check could not read its files"; exit 1 ;;
+    esac
+done < "$BK_WORK/names"
+echo "    output, manifest and status.json: no file names or titles"
+
 expect "logout" 303 "$(status -X POST "$BASE/logout" --data-urlencode "csrf_token=$(token /)")"
 expect "admin panel after logout" 303 "$(status "$BASE/admin/users")"
 rm -f "$JAR"
-echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, category filter and facet, hard deletion of a version, PDF preview, no search phrase in logs, logout"
+echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, category filter and facet, hard deletion of a version, PDF preview, no search phrase in logs, encrypted backup with verification, logout"
 exit 0
