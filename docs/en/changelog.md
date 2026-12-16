@@ -26,15 +26,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 - `documents.delete` requires `documents.read_drafts` in a role (roles that lack it are marked "niespójna").
 - A worker that processes a version deleted meanwhile ends quietly ("skipped") instead of reporting an error.
 - `make perf` generates duplicates (about 3% of the documents in groups of 2–4) and measures the duplicate report; `make smoke` deletes a version permanently.
-- The `worker` service also consumes the queue `preview` (`docker-compose.yml`: `--queues ingestion search preview`); `/ready` reports `worker` as not ready with `no heartbeat for queue preview` until a worker with the new command runs. Page previews take about 0.6 MB of disk per PDF (`/data/storage/derived/`, may be left out of backups).
+- The `worker` service consumes the queues `ingestion`, `search` and `preview` (`docker-compose.yml`: `--queues ingestion search preview`); **recreate `worker` together with `app` at the update**, otherwise `/ready` reports `worker` as not ready with `no heartbeat for queue search` or `… preview`. An index refresh normally takes under a second and only a few seconds while the worker is busy; meanwhile a restored older version is not found by search. Page previews take about 0.6 MB of disk per PDF (`/data/storage/derived/`, may be left out of backups).
 - `pillow` is a direct dependency of the worker image (it was already there through OCRmyPDF; ADR-015).
-- The `worker` service consumes the queues `ingestion` and `search` (`docker-compose.yml`); `/ready` reports `worker` as not ready with `no heartbeat for queue search` until a worker with the new command runs. A refresh normally takes under a second and only a few seconds while the worker is busy; meanwhile a restored older version is not found by search.
 
 ### Database
 - `documents_0007`: `doc_versions.note`, `doc_documents.metadata_changed_at` (nullable, expand only; 0.5.x runs on the new schema). No reindex needed.
 - `documents_0008`: tables `doc_categories`, `doc_document_categories` (expand only; 0.5.x runs on the new schema). No reindex needed (categories are not in the search index).
 - `documents_0009`: table `doc_file_deletions`, column `doc_documents.last_version_no` (nullable; expand only, 0.5.x runs on the new schema). No reindex needed.
 - `documents_0010`: `doc_versions.preview_status`, `preview_pages`, `preview_truncated`, `preview_error` (nullable; expand only, 0.5.x runs on the new schema). Existing PDF versions have no preview until `baza-wiedzy previews --missing`. Heads: `core_0003`, `documents_0010`, `ingestion_0002`, `search_0003`. No reindex needed.
+
+### Upgrade notes
+- **From 0.5.x**: take the release's `docker-compose.yml` and `.env.example` (new `PREVIEW_*` variables; the defaults are fine), set `APP_VERSION=0.6.0`, `docker compose pull`, stop `worker` and `ocr-worker`, `docker compose run --rm app baza-wiedzy migrate` (expected: `Database schema is up to date (heads: core_0003, documents_0010, ingestion_0002, search_0003).`), then `docker compose up -d` — this recreates `worker` with the new queues; `/ready` shows five checks `ok`.
+- **No reindex** and no reprocessing: the migrations only add tables and nullable columns. Tested from a v0.5.1 database with synthetic documents (text, PDF, scan with OCR, DOCX, e-mail with attachment; drafts, published, archived): every table identical in its existing columns, `search-check` clean, the same search results for every role, version numbers continue after the highest existing one.
+- **Previews of existing PDFs** are not rendered by themselves: `docker compose exec app baza-wiedzy previews --missing` (expected: `Queued for preview: N; …`; about 0.3–0.4 s per page in the worker, after waiting extractions). Disk: about 0.6 MB per PDF version in `/data/storage/derived/`.
+- **Import of older documents**: with `PREVIEW_AUTO=false` during the import, then `previews --missing`.
+- Rollback to 0.5.1 runs on the new schema (expand only); the features of 0.6.0 (versions, categories, deletion, previews) are not available in it, and data written by them stays in the database for the next update.
 
 ## [0.5.1] - 2026-12-07
 

@@ -211,6 +211,27 @@ Dokument niewidoczny dla usuwającego odpowiada dokładnie tak jak usunięty (�
 
 Kategorie (ADR-037): każdy, kto widzi dokument, widzi jego kategorie. Strona administracyjna „Kategorie” wymaga tylko `categories.manage` (rola z samym tym kodem widzi „Administracja” z tą jedną stroną); nie pozwala przypisywać kategorii dokumentom. Faseta w wyszukiwaniu liczy tylko dokumenty, które użytkownik może znaleźć, więc nie zdradza cudzych szkiców.
 
+**Podsumowanie: domyślne role × akcje** (0.6.0, po etapach A–D Fazy 5; decydują kody, więc własna rola działa według swoich kodów; „nie” oznacza 403 albo 404, gdy dokument lub wersja nie są widoczne):
+
+| Akcja | Czytelnik | Publikujący, własny dokument | Publikujący, cudze | Administrator | Kod |
+|---|---|---|---|---|---|
+| Wyszukanie, otwarcie, pobranie, podgląd opublikowanego dokumentu (opublikowana wersja) | tak | tak | tak | tak | `documents.read` |
+| Widzenie i wyszukiwanie cudzych szkiców | nie (404) | — | nie (404) | tak | `documents.read_drafts` |
+| Widzenie zarchiwizowanych dokumentów | nie (404) | tak | nie (404) | tak | właściciel albo `documents.edit_any` |
+| Wgranie dokumentu | nie | tak | — | tak | `documents.upload` |
+| Nowa wersja; tytuł, opis, kategorie | nie | tak | nie | tak | `documents.upload` / `documents.edit_any` |
+| Publikacja, cofnięcie publikacji, publikacja wybranej wersji | nie | tak | nie | tak | `documents.publish` / `documents.publish_any` |
+| Archiwizacja, przywrócenie | nie | tak | nie | tak | `documents.publish` / `documents.edit_any` |
+| Historia wersji; pobranie i podgląd innych wersji | nie | tak | nie | tak | właściciel / `documents.read_drafts` |
+| Ponowne przetworzenie, uruchomienie lub anulowanie OCR | nie | tak | nie | tak | `documents.upload` / `documents.edit_any` |
+| Autor cudzych dokumentów | nie | — | nie | tak | `documents.read_drafts`, `publish_any` albo `edit_any` |
+| Trwałe usunięcie (wersji, dokumentu) | nie | nie | nie | tak | `documents.delete` |
+| Raport duplikatów, archiwizacja pozostałych kopii | nie | nie | nie | tak | `documents.edit_any` |
+| Zarządzanie kategoriami | nie | nie | nie | tak | `categories.manage` |
+| Użytkownicy, role, grupy AD, log audytowy, system | nie | nie | nie | tak | `users.manage`, `roles.manage`, `audit.view`, `system.view` |
+
+Pokryte przez `tests/integration/test_permission_matrix.py` i testy etapów (`test_versions.py`, `test_categories.py`, `test_deletion.py`, `test_previews.py`).
+
 ## Log audytowy
 
 Tabela `audit_log` tylko do dopisywania (wyzwalacz odrzuca `UPDATE`, `DELETE` i `TRUNCATE`; zob. [data-model.md](data-model.md)). Każdy wpis: czas (UTC), wykonawca (`actor_user_id` i `actor_label`: nazwa użytkownika w tamtej chwili, `cli` albo `anonymous`), akcja, obiekt (`entity_type`, `entity_id`), adres IP klienta i mały obiekt `details`. Wpisy powstają w tej samej transakcji co opisywana zmiana. `details` nigdy nie zawiera haseł, tokenów, wartości CSRF ani treści dokumentów: zapis takich kluczy jest odrzucany.

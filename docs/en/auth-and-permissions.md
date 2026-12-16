@@ -211,6 +211,27 @@ A document the deleter cannot see answers exactly like a deleted one ("Dokument 
 
 Categories (ADR-037): everyone who sees a document sees its categories. The admin page "Kategorie" needs `categories.manage` only (a role with just that code sees "Administracja" with that one page); it does not allow assigning categories to documents. The search facet counts only documents the user can find, so it never reveals other people's drafts.
 
+**Summary: default roles × actions** (0.6.0, after Phase 5 stages A–D; the codes decide, so a custom role behaves by its codes; "no" means 403, or 404 where the document or version is not visible):
+
+| Action | Reader | Publisher, own document | Publisher, other people's | Admin | Code |
+|---|---|---|---|---|---|
+| Search, open, download, preview a published document (published version) | yes | yes | yes | yes | `documents.read` |
+| See and find drafts of others | no (404) | — | no (404) | yes | `documents.read_drafts` |
+| See archived documents | no (404) | yes | no (404) | yes | owner or `documents.edit_any` |
+| Upload a document | no | yes | — | yes | `documents.upload` |
+| New version; title, description, categories | no | yes | no | yes | `documents.upload` / `documents.edit_any` |
+| Publish, unpublish, publish a chosen version | no | yes | no | yes | `documents.publish` / `documents.publish_any` |
+| Archive, restore | no | yes | no | yes | `documents.publish` / `documents.edit_any` |
+| Version history; download and preview of other versions | no | yes | no | yes | owner / `documents.read_drafts` |
+| Process again, start or cancel OCR | no | yes | no | yes | `documents.upload` / `documents.edit_any` |
+| See the author of other people's documents | no | — | no | yes | `documents.read_drafts`, `publish_any` or `edit_any` |
+| Delete permanently (version, document) | no | no | no | yes | `documents.delete` |
+| Duplicate report, archive the other copies | no | no | no | yes | `documents.edit_any` |
+| Manage categories | no | no | no | yes | `categories.manage` |
+| Users, roles, AD groups, audit log, system | no | no | no | yes | `users.manage`, `roles.manage`, `audit.view`, `system.view` |
+
+Covered by `tests/integration/test_permission_matrix.py` and the stage tests (`test_versions.py`, `test_categories.py`, `test_deletion.py`, `test_previews.py`).
+
 ## Audit log
 
 Append-only table `audit_log` (a trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`; see [data-model.md](data-model.md)). Each entry: time (UTC), actor (`actor_user_id` and `actor_label`: user name at that moment, `cli` or `anonymous`), action, object (`entity_type`, `entity_id`), client IP address and a small `details` object. Entries are written in the same transaction as the change they describe. `details` never contains passwords, tokens, CSRF values or document content: the writer refuses such keys.

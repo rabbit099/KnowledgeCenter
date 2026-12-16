@@ -131,7 +131,7 @@ Co robi `update.sh`:
 3. Pobiera nowe obrazy.
 4. Zatrzymuje `worker` i `ocr-worker`, żeby podczas migracji nie szły żadne zadania (worker uruchomiony przed końcem migracji czeka na nią przed zadaniami startowymi, zobacz Pierwsza instalacja).
 5. Uruchamia migracje w jednorazowym kontenerze (`baza-wiedzy migrate`).
-6. Ustawia `APP_VERSION` w `.env` i uruchamia wszystko (`docker compose up -d`).
+6. Ustawia `APP_VERSION` w `.env` i uruchamia wszystko z `docker-compose.yml` wydania (`docker compose up -d`, co odtwarza razem `app`, `worker` i `ocr-worker`; `worker` działający ze starą komendą zostawiłby `/ready` na `no heartbeat for queue preview`).
 7. Czeka na `/ready` (do 120 s).
 8. Przy porażce: automatyczny rollback do poprzedniej wersji obrazów i komunikat, czy trzeba odtworzyć bazę.
 9. Dopisuje wynik do `logs/update.log`.
@@ -230,7 +230,7 @@ Przykład poprawnej odpowiedzi (`curl -k https://<PUBLIC_HOSTNAME>/ready`):
 | `database` | `unreachable` | `docker compose ps db`, `docker compose logs db`; sprawdź `APP_DB_PASSWORD` |
 | `redis` | `unreachable` / `authentication failed` | `docker compose ps redis`; `REDIS_PASSWORD` w `.env` różni się od tego, z którym wystartował Redis: `docker compose up -d redis app worker` |
 | `schema` | `not migrated` / `outdated` / `unknown` | Uruchom `docker compose run --rm app baza-wiedzy migrate`. `ok (schema newer than application)` jest normalne przez chwilę podczas rollbacku |
-| `worker` | `no heartbeat` | Żaden proces `worker` nie zapisał heartbeatu w ostatnich 60 s: `docker compose ps worker`, `docker compose logs worker`. Wgrane pliki zostają „oczekuje” |
+| `worker` | `no heartbeat` | Żaden proces `worker` nie zapisał heartbeatu w ostatnich 60 s: `docker compose ps worker`, `docker compose logs worker`. Wgrane pliki zostają „oczekuje”. `no heartbeat for queue search` albo `… preview`: worker działa z komendą starszego `docker-compose.yml` (0.6.0 obsługuje `ingestion search preview`); weź `docker-compose.yml` wydania i `docker compose up -d worker` |
 | `ocr-worker` | `no heartbeat` | `ocr-worker` nie działa: `docker compose ps ocr-worker`, `docker compose logs ocr-worker`, `docker compose up -d ocr-worker`. Wgrywanie działa dalej; skany czekają „OCR w kolejce”. Podczas aktualizacji z 0.4.x stary worker liczy się dla każdej kolejki |
 
 `docker compose ps` pokazuje też `worker` i `ocr-worker` jako `healthy` albo `unhealthy`: ich healthcheck Dockera (`python -m baza_wiedzy.core.queue`, co 30 s) sprawdza, czy proces workera w tym kontenerze utrzymuje heartbeat (zapisuje go osobny wątek, więc długi OCR nie robi z kontenera `unhealthy`). Docker sam nie restartuje kontenera `unhealthy`; kontener, który się wywrócił, jest uruchamiany ponownie (`restart: unless-stopped`). Powód ostatnich sprawdzeń: `docker inspect --format '{{json .State.Health}}' <kontener>`.

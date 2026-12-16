@@ -83,6 +83,8 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 - [ ] `update.sh`, `rollback.sh`
 - [ ] `backup.sh`, `restore.sh`, procedura testu odtwarzania
 - [ ] `update.sh`, `backup.sh`, `restore.sh` obejmują `ocr-worker` (zatrzymywany na czas migracji i odtwarzania) i `/data/storage/.batches/` (w kopii plików), jak opisuje deployment-operations.md od 0.5.0
+- [ ] `update.sh` odtwarza `worker` (i `ocr-worker`) razem z `app`, żeby `/ready` nie zgłaszało `no heartbeat for queue preview` (ani `search`) po aktualizacji z nową komendą workera (0.6.0)
+- [ ] Import starszych dokumentów: z `PREVIEW_AUTO=false`, potem uzupełnienie podglądów przez `baza-wiedzy previews --missing` (ADR-039)
 - [ ] Kompletny poradnik dla operatora
 
 ### Faza 7 — Utwardzenie i odbiór
@@ -98,6 +100,6 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 - [ ] Trafność wyszukiwania w tekście z OCR na własnych skanach właściciela (`make relevance … OCR=1`, lokalnie); ponowna decyzja o `tessdata_best` i progu obrotu, jeśli giną słowa (ADR-034)
 - [ ] Na serwerze po aktualizacji do 0.5.0: `baza-wiedzy ocr --pending [--max-pages 30]` dla skanów sprzed 0.5.0; sprawdzenie szybkości OCR na procesorze serwera (`docker compose logs ocr-worker`, `seconds=` na dokument)
 - [ ] Do oceny (backlog): poprawianie literówek w treści (słownik słów z `ts_stat` + trigramy); wersje z błędem przetwarzania znajdowane po tytule (słownik bez polskich znaków oceniony i odrzucony, ADR-028)
-- [ ] Spike (backlog): PDF z warstwą tekstu bez Ghostscriptu (przeszukiwalny PDF jako plik pochodny; ADR-031 zachowuje tylko tekst; Ghostscript, AGPL, wraca tylko decyzją właściciela)
+- [ ] Spike (backlog): PDF z warstwą tekstu bez Ghostscriptu (przeszukiwalny PDF jako plik pochodny, odroczony w ADR-040; ADR-031 zachowuje tylko tekst; Ghostscript, AGPL, wraca tylko decyzją właściciela)
 - [ ] Wyszukiwanie przy równoległości: mniej relacji na instrukcję albo PostgreSQL 18, jeśli potrzeba więcej niż ~10 wyszukiwań/s (ADR-028); ustawienia pamięci przed 100 000 dokumentów
 - [ ] Usunąć albo skrócić stare logi proxy sprzed 0.4.0, jeśli mogą zawierać tokeny CSRF (dziennik zmian 0.4.0, Security)

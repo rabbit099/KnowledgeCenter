@@ -35,7 +35,7 @@ Out of scope unless explicitly requested: SSO/Kerberos, per-category access cont
 | DB access | SQLAlchemy 2.x (sync) + psycopg 3, Alembic migrations |
 | Database | PostgreSQL 16 (custom image with the Polish Hunspell dictionary), extensions `pg_trgm`, `unaccent` |
 | Queue | Dramatiq + Redis (parsing in the `worker` service, queue `ingestion`; index refresh in the same processes, queue `search`, ADR-036; page previews there too, queue `preview`, ADR-039; OCR in `ocr-worker`, queue `ocr`; ADR-033) |
-| PDF text | pypdfium2 (per page) |
+| PDF text | pypdfium2 (per page); page previews also pypdfium2, encoded to WebP by Pillow (ADR-039) |
 | OCR | OCRmyPDF + Tesseract (`pol` + `eng`) |
 | DOCX | python-docx with a raw-XML fallback |
 | DOC | LibreOffice headless conversion (isolated profile, timeout) |

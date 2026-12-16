@@ -6,7 +6,7 @@ Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowan
 
 ## [Unreleased]
 
-### Added
+### Dodano
 - **Wersje** (Faza 5 etap A, ADR-036): „Wgraj nową wersję” na stronie dokumentu (właściciel z `documents.upload` albo `documents.edit_any`) z opcjonalną notatką; historia wersji (numer, data, kto, plik, przetwarzanie, notatka) z „Pobierz” i „Opublikuj tę wersję” dla właściciela i osób z `documents.read_drafts`. Nowa wersja opublikowanego dokumentu czeka: czytelnicy widzą i znajdują opublikowaną wersję, dopóki nowa nie zostanie opublikowana. Przywrócenie starszej wersji = jej ponowna publikacja (bez kopii pliku). Czytelnicy widzą numer i datę publikacji opublikowanej wersji. „Moje dokumenty” oznaczają opublikowane dokumenty, których nowsza wersja czeka na publikację (właściciel i `documents.publish_any`).
 - **Tytuł i opis** edytowalne na stronie dokumentu (te same osoby co przy nowych wersjach); opis jest widoczny na stronie dokumentu i nie jest przeszukiwany.
 - Audyt: `document.publish_version` (`version_id`, `previous_version_id`), `document.metadata_change` (`fields`); `document.upload` nowej wersji i `document.download` mają `version_no`.
@@ -16,7 +16,7 @@ Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowan
 - **Podgląd plików PDF** (Faza 5 etap D, ADR-039): „Podgląd” na stronie dokumentu i w historii wersji pokazuje strony jako obrazy renderowane na serwerze (WebP, pierwsze `PREVIEW_MAX_PAGES` = 30 stron, „tylko pierwsze N stron” dla dłuższych plików), z tą samą regułą dostępu co pobranie; stany „Podgląd jest przygotowywany” / „Podgląd niedostępny”; audyt `document.preview` raz na otwarcie. Nowe ustawienia `PREVIEW_AUTO`, `PREVIEW_MAX_PAGES`, `PREVIEW_TIMEOUT_SECONDS`, `PREVIEW_MEMORY_MB`; polecenie `baza-wiedzy previews --missing | ID…`; `make perf-preview`.
 - `search-check` zgłasza wiersze indeksu zapisane przed ostatnią edycją tytułu albo opisu („title or description changed after indexing”); `reindex-search --missing` i start workera indeksują je ponownie.
 
-### Changed
+### Zmieniono
 - Indeks wyszukiwania zawiera tylko najnowszą i opublikowaną wersję każdego dokumentu; wiersze starszych wersji są usuwane (ich tekst zostaje w ingestion, więc ponowna publikacja nie wymaga nowej ekstrakcji). Po aktualizacji start workera usuwa takie wiersze, jeśli istnieją; `search-check` pokazuje je jako „indexed but no longer extracted or an older version”.
 - Po publikacji albo zmianie tytułu worker indeksuje dokument ponownie (aktor `search.refresh_document` we własnej kolejce `search`, brany przed czekającymi ekstrakcjami): wyniki wyszukiwania pokazują nową wersję albo tytuł kilka sekund później.
 - Czekający OCR wersji, która przestaje być najnowsza, jest zatrzymywany; `baza-wiedzy ocr --pending` pomija wersje, które nie są ani najnowsze, ani opublikowane.
@@ -26,15 +26,21 @@ Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowan
 - `documents.delete` wymaga w roli `documents.read_drafts` (role bez niego są oznaczone „niespójna”).
 - Worker przetwarzający wersję usuniętą w międzyczasie kończy spokojnie („pominięte”) zamiast zgłaszać błąd.
 - `make perf` generuje duplikaty (około 3% dokumentów w grupach po 2–4) i mierzy raport duplikatów; `make smoke` trwale usuwa wersję.
-- Usługa `worker` obsługuje też kolejkę `preview` (`docker-compose.yml`: `--queues ingestion search preview`); `/ready` zgłasza `worker` jako niegotowy z `no heartbeat for queue preview`, dopóki nie działa worker z nową komendą. Podgląd stron zajmuje około 0,6 MB miejsca na plik PDF (`/data/storage/derived/`, można go pominąć w kopiach zapasowych).
+- Usługa `worker` obsługuje kolejki `ingestion`, `search` i `preview` (`docker-compose.yml`: `--queues ingestion search preview`); **przy aktualizacji odtwórz `worker` razem z `app`**, inaczej `/ready` zgłasza `worker` jako niegotowy z `no heartbeat for queue search` albo `… preview`. Odświeżenie indeksu zwykle trwa poniżej sekundy, a przy zajętym workerze tylko kilka sekund; w tym czasie przywrócona starsza wersja nie jest znajdowana przez wyszukiwarkę. Podgląd stron zajmuje około 0,6 MB miejsca na plik PDF (`/data/storage/derived/`, można go pominąć w kopiach zapasowych).
 - `pillow` jest bezpośrednią zależnością obrazu workera (był już w nim przez OCRmyPDF; ADR-015).
-- Usługa `worker` obsługuje kolejki `ingestion` i `search` (`docker-compose.yml`); `/ready` zgłasza `worker` jako niegotowy z `no heartbeat for queue search`, dopóki nie działa worker z nową komendą. Odświeżenie zwykle trwa poniżej sekundy, a przy zajętym workerze tylko kilka sekund; w tym czasie przywrócona starsza wersja nie jest znajdowana przez wyszukiwarkę.
 
-### Database
+### Migracje
 - `documents_0007`: `doc_versions.note`, `doc_documents.metadata_changed_at` (dopuszczają NULL, tylko expand; 0.5.x działa na nowym schemacie). Reindeksacja niepotrzebna.
 - `documents_0008`: tabele `doc_categories`, `doc_document_categories` (tylko expand; 0.5.x działa na nowym schemacie). Reindeksacja niepotrzebna (kategorii nie ma w indeksie wyszukiwania).
 - `documents_0009`: tabela `doc_file_deletions`, kolumna `doc_documents.last_version_no` (dopuszcza NULL; tylko expand, 0.5.x działa na nowym schemacie). Reindeksacja niepotrzebna.
 - `documents_0010`: `doc_versions.preview_status`, `preview_pages`, `preview_truncated`, `preview_error` (dopuszczają NULL; tylko expand, 0.5.x działa na nowym schemacie). Istniejące wersje PDF nie mają podglądu do czasu `baza-wiedzy previews --missing`. Głowy: `core_0003`, `documents_0010`, `ingestion_0002`, `search_0003`. Reindeksacja niepotrzebna.
+
+### Uwagi do aktualizacji
+- **Z 0.5.x**: weź `docker-compose.yml` i `.env.example` wydania (nowe zmienne `PREVIEW_*`; wartości domyślne wystarczą), ustaw `APP_VERSION=0.6.0`, `docker compose pull`, zatrzymaj `worker` i `ocr-worker`, `docker compose run --rm app baza-wiedzy migrate` (oczekiwane: `Database schema is up to date (heads: core_0003, documents_0010, ingestion_0002, search_0003).`), potem `docker compose up -d` — to odtwarza `worker` z nowymi kolejkami; `/ready` pokazuje pięć sprawdzeń `ok`.
+- **Bez reindeksacji** i bez ponownego przetwarzania: migracje tylko dodają tabele i kolumny dopuszczające NULL. Przetestowane na bazie v0.5.1 z syntetycznymi dokumentami (tekst, PDF, skan z OCR, DOCX, e-mail z załącznikiem; szkice, opublikowane, zarchiwizowane): każda tabela identyczna w istniejących kolumnach, `search-check` czysty, te same wyniki wyszukiwania dla każdej roli, numery wersji kontynuowane od najwyższego istniejącego.
+- **Podglądy istniejących PDF** nie powstają same: `docker compose exec app baza-wiedzy previews --missing` (oczekiwane: `Queued for preview: N; …`; około 0,3–0,4 s na stronę w workerze, po oczekujących ekstrakcjach). Dysk: około 0,6 MB na wersję PDF w `/data/storage/derived/`.
+- **Import starszych dokumentów**: z `PREVIEW_AUTO=false` na czas importu, potem `previews --missing`.
+- Powrót do 0.5.1 działa na nowym schemacie (tylko expand); funkcje 0.6.0 (wersje, kategorie, usuwanie, podglądy) nie są w nim dostępne, a zapisane przez nie dane zostają w bazie do następnej aktualizacji.
 
 ## [0.5.1] - 2026-12-07
 
