@@ -44,6 +44,16 @@ lint: lint-workflows lint-shell ## ruff, mypy, import boundaries, GitHub workflo
 	uv run lint-imports
 
 .PHONY: lint-workflows
+.PHONY: perf-backup
+perf-backup: ## Backup and restore time, search p95 during a backup, on N synthetic documents (manual): make perf-backup N=20000
+	@command -v docker >/dev/null 2>&1 || { echo "Docker is not installed or not in PATH; this command needs it."; exit 1; }
+	PERF_DOCS=$(or $(N),20000) ./scripts/perf_backup.sh
+
+.PHONY: restore-test
+restore-test: ## Backup and restore of a synthetic installation into a second Compose project, compared (ADR-041)
+	@command -v docker >/dev/null 2>&1 || { echo "Docker is not installed or not in PATH; this command needs it."; exit 1; }
+	./scripts/restore_test.sh
+
 .PHONY: lint-shell
 lint-shell: ## Check scripts/*.sh with shellcheck (from the pinned actionlint image)
 	@command -v docker >/dev/null 2>&1 || { echo "Docker is needed for shellcheck (it comes from the actionlint image)."; exit 1; }

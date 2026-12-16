@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from baza_wiedzy.core.runtime import Runtime
 from baza_wiedzy.modules.documents.services import api as documents
@@ -42,12 +43,16 @@ class Recovery:
     previews_requeued: int = 0
 
 
-def recover(rt: Runtime) -> Recovery:
+def recover(rt: Runtime, *, after_restore: bool = False) -> Recovery:
+    """Queue again what a lost queue or a killed worker left behind. `after_restore`: every
+    version in processing and every running OCR counts as stuck at once (restore.sh runs it
+    before any worker starts: the jobs were in the Redis of the old machine, ADR-041)."""
     settings = rt.settings
+    now = datetime.now(UTC)
     with rt.session_factory.begin() as db:
         requeued, failed = documents.recover_stuck(
             db,
-            stale_before=pipeline.stale_before(settings),
+            stale_before=now if after_restore else pipeline.stale_before(settings),
             max_attempts=settings.ingest_max_attempts,
         )
     with rt.session_factory() as db:
@@ -56,7 +61,9 @@ def recover(rt: Runtime) -> Recovery:
         enqueue(version_id, settings)
     with rt.session_factory.begin() as db:
         ocr_failed, ocr_queued = documents.recover_ocr(
-            db, stale_before=pipeline.ocr_stale_before(settings)
+            db,
+            stale_before=now if after_restore else pipeline.ocr_stale_before(settings),
+            requeue=after_restore,
         )
     if ocr_queued:
         enqueue_ocr(settings, count=len(ocr_queued))

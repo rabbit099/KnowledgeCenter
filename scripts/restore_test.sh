@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# Restore test (make restore-test, CI; Phase 6 stage B, ADR-041), synthetic data only:
+#   1. build the images (as make smoke; RESTORE_TEST_SKIP_BUILD=1 reuses them) and the test image
+#   2. SOURCE project: start, migrate, seed through the application (tests/ops/restore_check.py
+#      seed: versions, a deleted version, categories, a scan with OCR, PDF previews,
+#      duplicates, three roles); stop the workers and leave work that lives only in Redis
+#      (inflight); record what the users see (snapshot)
+#   3. backup.sh with two generated age keys; add to the archive the file of a deleted version
+#      (it must be removed again by the restore)
+#   4. restore.sh: dry run; refusals (the running source with data -> 9, a backup of another
+#      schema -> 10, the target with data -> 8); the real restore into the TARGET project
+#      (other secrets, subnets and ports)
+#   5. tests/ops/restore_check.py check on the target: same searches for three roles, versions,
+#      categories, previews, audit; the reconciliation (queued work processed, index refreshed,
+#      previews rendered again, the deleted file removed again)
+# Everything (both projects, volumes, keys, backups) is removed at the end; RESTORE_TEST_KEEP=1
+# keeps a passing run for inspection.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+PREFIX="${SMOKE_IMAGE_PREFIX:-local/baza-wiedzy}"
+VERSION="${SMOKE_VERSION:-smoke}"
+SRC="baza-wiedzy-rt-src"
+DST="baza-wiedzy-rt-dst"
+TEST_IMAGE="baza-wiedzy-worker:test"
+STARTED="$(date +%s)"
+
+for tool in age age-keygen flock sha256sum; do
+    command -v "$tool" >/dev/null 2>&1 || { echo "$tool is not installed (Debian/Ubuntu: apt-get install age util-linux)."; exit 1; }
+done
+secret() { python3 -c 'import secrets; print(secrets.token_urlsafe(24))'; }
+step() { echo "==> [$(( $(date +%s) - STARTED )) s] $*"; }
+
+if [ "${RESTORE_TEST_SKIP_BUILD:-0}" != 1 ]; then
+    step "Building images ($PREFIX-*:$VERSION) and the test image"
+    docker build --platform linux/amd64 -q -t "$PREFIX-app:$VERSION" -f docker/app/Dockerfile . >/dev/null
+    docker build --platform linux/amd64 -q -t "$PREFIX-worker:$VERSION" -f docker/worker/Dockerfile . >/dev/null
+    docker build --platform linux/amd64 -q -t "$PREFIX-db:$VERSION" docker/db >/dev/null
+    docker build --platform linux/amd64 -q -t "$PREFIX-proxy:$VERSION" docker/caddy >/dev/null
+    docker build -q --target test -t "$TEST_IMAGE" -f docker/worker/Dockerfile . >/dev/null
+fi
+
+WORK="$(mktemp -d)"
+mkdir "$WORK/state"
+chmod 777 "$WORK/state"  # the checker runs as the app user (uid 10001); synthetic data only
+make_env() {  # make_env <file> <subnet digit> <backend digit> <http port> <https port>
+    cat > "$1" <<ENV
+APP_NAME=Baza Wiedzy (restore test)
+APP_VERSION=$VERSION
+IMAGE_PREFIX=$PREFIX
+PUBLIC_HOSTNAME=localhost
+TLS_MODE=internal
+HTTP_PORT=$4
+HTTPS_PORT=$5
+DOCKER_SUBNET=172.30.$2.0/24
+BACKEND_SUBNET=172.30.$3.0/24
+PROXY_IP=172.30.$2.10
+SECRET_KEY=$(secret)
+POSTGRES_PASSWORD=$(secret)
+APP_DB_PASSWORD=$(secret)
+REDIS_PASSWORD=$(secret)
+DB_MEMORY_LIMIT=1g
+POSTGRES_MAX_CONNECTIONS=20
+ENV
+}
+make_env "$WORK/src.env" 81 83 18180 18543
+make_env "$WORK/dst.env" 85 87 18280 18643
+src() { docker compose -p "$SRC" -f docker-compose.yml --env-file "$WORK/src.env" "$@"; }
+dst() { docker compose -p "$DST" -f docker-compose.yml --env-file "$WORK/dst.env" "$@"; }
+env_of() { awk -v n="$2" 'index($0, n "=") == 1 { print substr($0, length(n) + 2) }' "$1"; }
+
+# shellcheck disable=SC2317,SC2329  # invoked through trap
+cleanup() {
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        echo "==> FAILED; target state and logs:"
+        dst ps -a || true
+        dst logs --no-color --tail 30 app worker || true
+    fi
+    if [ "${RESTORE_TEST_KEEP:-0}" = 1 ] && [ "$status" -eq 0 ]; then
+        echo "==> RESTORE_TEST_KEEP=1: both projects keep running; work directory $WORK"
+        exit 0
+    fi
+    src down -v --remove-orphans >/dev/null 2>&1 || true
+    dst down -v --remove-orphans >/dev/null 2>&1 || true
+    rm -rf "$WORK"
+    exit "$status"
+}
+trap cleanup EXIT
+
+# The checker: the test image on the backend network of one project, its storage volume at
+# /data/storage, as the app user (uid 10001, like app and worker), with the project's secrets.
+UV_VOLUMES=(-v baza-wiedzy-test_venv:/venv -v baza-wiedzy-test_uv-cache:/uv-cache)
+docker run --rm "${UV_VOLUMES[@]}" -v "$PWD:/src:ro" -w /src -e UV_PROJECT_ENVIRONMENT=/venv \
+    -e UV_CACHE_DIR=/uv-cache -e UV_LINK_MODE=copy "$TEST_IMAGE" uv sync --frozen --all-extras --quiet
+checker() {  # checker <project> <env file> <mode>
+    local env="$2"
+    docker run --rm --network "$1_backend" "${UV_VOLUMES[@]}" -v "$PWD:/src:ro" -v "$WORK/state:/work" \
+        -v "$1_storage:/data/storage" -w /src \
+        -e DATABASE_URL="postgresql+psycopg://baza_wiedzy:$(env_of "$env" APP_DB_PASSWORD)@db:5432/baza_wiedzy" \
+        -e REDIS_URL="redis://:$(env_of "$env" REDIS_PASSWORD)@redis:6379/0" \
+        -e SECRET_KEY="$(env_of "$env" SECRET_KEY)" -e STORAGE_DIR=/data/storage \
+        -e SESSION_COOKIE_SECURE=false -e PYTHONPATH=/src/tests -e PYTHONDONTWRITEBYTECODE=1 -e HOME=/tmp \
+        "$TEST_IMAGE" setpriv --reuid=10001 --regid=10001 --clear-groups \
+        /venv/bin/python /src/tests/ops/restore_check.py "$3"
+}
+
+step "Source project: start, migrate"
+src up -d --wait --wait-timeout 180 db redis >/dev/null
+src run --rm --no-deps app baza-wiedzy migrate
+src up -d --wait --wait-timeout 180 >/dev/null
+step "Source: synthetic documents through the application (workers running)"
+checker "$SRC" "$WORK/src.env" seed
+step "Source: work that lives only in Redis (workers stopped)"
+src stop worker ocr-worker >/dev/null
+checker "$SRC" "$WORK/src.env" inflight
+TOMBSTONE="$(sed -n 's/.*"tombstone": "\([0-9a-f]*\)".*/\1/p' "$WORK/state/state.json")"
+step "Source: what the users see"
+checker "$SRC" "$WORK/src.env" snapshot
+
+step "Backup of the source"
+mkdir -p "$WORK/keys"
+age-keygen -o "$WORK/keys/admin.key" 2>/dev/null
+age-keygen -o "$WORK/keys/spare.key" 2>/dev/null
+{ age-keygen -y "$WORK/keys/admin.key"; age-keygen -y "$WORK/keys/spare.key"; } > "$WORK/keys/recipients.txt"
+BACKUP_STARTED="$(date +%s)"
+BACKUP_DIR="$WORK/backups" BACKUP_AGE_RECIPIENTS="$WORK/keys/recipients.txt" \
+    ./scripts/backup.sh --env-file "$WORK/src.env" --project "$SRC"
+BACKUP_SECONDS=$(( $(date +%s) - BACKUP_STARTED ))
+B="$(find "$WORK/backups" -mindepth 1 -maxdepth 1 -type d -name '2*' | sort | tail -n 1)"
+# The file of a deleted version inside the archive (as from an older backup or a manual copy).
+mkdir -p "$WORK/extra/originals/${TOMBSTONE:0:2}/${TOMBSTONE:2:2}"
+printf 'synthetic leftover\n' > "$WORK/extra/originals/${TOMBSTONE:0:2}/${TOMBSTONE:2:2}/$TOMBSTONE"
+touch -d '3 days ago' "$WORK/extra/originals/${TOMBSTONE:0:2}/${TOMBSTONE:2:2}/$TOMBSTONE"
+age -d -i "$WORK/keys/admin.key" "$B/files.tar.age" > "$WORK/files.tar"
+tar -rf "$WORK/files.tar" -C "$WORK/extra" "originals/${TOMBSTONE:0:2}/${TOMBSTONE:2:2}/$TOMBSTONE"
+age -R "$WORK/keys/recipients.txt" -o "$B/files.tar.age" "$WORK/files.tar"
+rm -f "$WORK/files.tar"
+(cd "$B" && sha256sum db.dump.age files.tar.age manifest.json > SHA256SUMS)
+
+restore() { ./scripts/restore.sh "$@"; }
+expect() {  # expect <label> <wanted exit code> <command...>
+    local label="$1" wanted="$2" got=0
+    shift 2
+    "$@" > "$WORK/restore.log" 2>&1 || got=$?
+    [ "$got" = "$wanted" ] || { echo "FAILED: $label: exit $got, expected $wanted"; cat "$WORK/restore.log"; exit 1; }
+    echo "    $label: exit $got"
+}
+step "restore.sh: dry run and refusals"
+expect "dry run into the empty target" 0 restore "$B" --dry-run --env-file "$WORK/dst.env" --project "$DST"
+[ -z "$(docker volume ls -q --filter "name=^${DST}_")" ] || { echo "FAILED: the dry run created volumes"; exit 1; }
+expect "into the running source with data, even with --force-overwrite" 9 \
+    restore "$B" --identity "$WORK/keys/spare.key" --env-file "$WORK/src.env" --project "$SRC" --force-overwrite
+cp -R "$B" "$WORK/older"
+sed -i 's/^  "schema_revisions": \[.*\],$/  "schema_revisions": ["core_0001"],/' "$WORK/older/manifest.json"
+(cd "$WORK/older" && sha256sum db.dump.age files.tar.age manifest.json > SHA256SUMS)
+expect "a backup of an older schema" 10 restore "$WORK/older" --dry-run --env-file "$WORK/dst.env" --project "$DST"
+cp -R "$B" "$WORK/otherdb"
+sed -i -e 's/^  "db_image_id": ".*",$/  "db_image_id": "sha256:0000",/' \
+       -e 's/^  "db_repo_digest": ".*",$/  "db_repo_digest": "",/' "$WORK/otherdb/manifest.json"
+(cd "$WORK/otherdb" && sha256sum db.dump.age files.tar.age manifest.json > SHA256SUMS)
+expect "a backup made with another db image" 10 restore "$WORK/otherdb" --dry-run --env-file "$WORK/dst.env" --project "$DST"
+expect "... with --any-db-image (dry run)" 0 restore "$WORK/otherdb" --dry-run --any-db-image --env-file "$WORK/dst.env" --project "$DST"
+rm "$WORK/older/SHA256SUMS"
+expect "a backup without its checksums" 4 restore "$WORK/older" --dry-run --env-file "$WORK/dst.env" --project "$DST"
+
+step "restore.sh into the target project (other secrets, subnets, ports)"
+RESTORE_STARTED="$(date +%s)"
+restore "$B" --identity "$WORK/keys/spare.key" --env-file "$WORK/dst.env" --project "$DST"
+RESTORE_SECONDS=$(( $(date +%s) - RESTORE_STARTED ))
+expect "again into the restored target (data)" 9 \
+    restore "$B" --identity "$WORK/keys/spare.key" --env-file "$WORK/dst.env" --project "$DST"
+dst stop app worker ocr-worker proxy >/dev/null
+expect "into the stopped target with data, without --force-overwrite" 8 \
+    restore "$B" --dry-run --env-file "$WORK/dst.env" --project "$DST"
+# On purpose over the stopped target (its data replaced); the check below runs on this result.
+expect "into the stopped target with --force-overwrite" 0 \
+    restore "$B" --identity "$WORK/keys/admin.key" --env-file "$WORK/dst.env" --project "$DST" --force-overwrite
+grep "removing the database, files and queue" "$WORK/restore.log" >/dev/null \
+    || { echo "FAILED: --force-overwrite did not remove the old data"; exit 1; }
+
+step "Target: compare with the source, reconciliation"
+checker "$DST" "$WORK/dst.env" check
+
+step "Restore test passed: backup ${BACKUP_SECONDS} s, restore ${RESTORE_SECONDS} s, whole test $(( $(date +%s) - STARTED )) s"

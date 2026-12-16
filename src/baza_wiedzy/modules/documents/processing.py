@@ -283,9 +283,13 @@ def cancel_ocr(db: Session, version_id: uuid.UUID) -> bool:
     return True
 
 
-def recover_ocr(db: Session, *, stale_before: datetime) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
+def recover_ocr(
+    db: Session, *, stale_before: datetime, requeue: bool = False
+) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
     """At worker start: OCR attempts left running by a killed OCR worker -> failed (a document
-    that took the worker down is not retried by itself); returns (failed, still queued)."""
+    that took the worker down is not retried by itself); returns (failed, still queued).
+    `requeue` (after a restore, ADR-041): the attempt was lost with the old machine, not
+    caused by the document, so it is queued again instead."""
     stuck = db.scalars(
         select(Version)
         .where(Version.ocr_status == OCR_RUNNING)
@@ -293,10 +297,14 @@ def recover_ocr(db: Session, *, stale_before: datetime) -> tuple[list[uuid.UUID]
         .with_for_update(skip_locked=True)
     ).all()
     for version in stuck:
-        version.ocr_status = OCR_FAILED
-        version.ocr_error = OCR_INTERRUPTED
+        if requeue:
+            version.ocr_status = OCR_QUEUED
+        else:
+            version.ocr_status = OCR_FAILED
+            version.ocr_error = OCR_INTERRUPTED
+    db.flush()
     queued = list(db.scalars(select(Version.id).where(Version.ocr_status == OCR_QUEUED)))
-    return [version.id for version in stuck], queued
+    return ([] if requeue else [version.id for version in stuck]), queued
 
 
 def ocr_candidates(db: Session, *, limit: int = 10_000) -> list[tuple[uuid.UUID, int | None]]:

@@ -49,9 +49,16 @@ jobs:
     permissions:
       contents: read
 
+  restore-test:
+    name: Restore test
+    needs: verify
+    uses: ./.github/workflows/restore-test.yml
+    permissions:
+      contents: read
+
   publish:
     name: Build and push images
-    needs: [verify, ci]
+    needs: [verify, ci, restore-test]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

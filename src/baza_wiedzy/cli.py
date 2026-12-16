@@ -24,6 +24,35 @@ def _migrate(_: argparse.Namespace) -> int:
     return 0
 
 
+def _schema_compare(args: argparse.Namespace) -> int:
+    """Compare schema revisions (from a backup manifest) with the migrations of this code,
+    without a database (restore.sh, ADR-041). Prints `same`, `older` or `newer`."""
+    from alembic.script import ScriptDirectory
+
+    from baza_wiedzy.core.config import Settings
+    from baza_wiedzy.core.db.migrate import applied_revisions, expected_heads, make_config
+
+    cfg = make_config(Settings())
+    script = ScriptDirectory.from_config(cfg)
+    expected = expected_heads(cfg)
+    unknown = set()
+    for rev in args.revisions:
+        try:
+            if script.get_revision(rev) is None:
+                unknown.add(rev)
+        except Exception:
+            unknown.add(rev)
+    if unknown:
+        result = "newer"
+    elif expected <= applied_revisions(script, args.revisions):
+        result = "same"
+    else:
+        result = "older"
+    print(result)
+    print(f"code heads: {' '.join(sorted(expected))}")
+    return 0
+
+
 def _revision(args: argparse.Namespace) -> int:
     from baza_wiedzy.core.config import Settings
     from baza_wiedzy.core.db.migrate import new_revision
@@ -325,6 +354,8 @@ def _storage_cleanup(args: argparse.Namespace) -> int:
     from baza_wiedzy.modules.documents.storage import LocalStorage
 
     settings = Settings()
+    if args.dry_run:
+        return _storage_preview(settings, args)
     removed = LocalStorage(settings.storage_dir).cleanup_incoming(int(args.older_than * 3600))
     print(f"Removed {removed} orphaned incoming file(s) from {settings.storage_dir}/.incoming.")
     # Upload results and files held as possible duplicates: UPLOAD_BATCH_HOURS (ADR-032).
@@ -334,6 +365,43 @@ def _storage_cleanup(args: argparse.Namespace) -> int:
         f"(older than UPLOAD_BATCH_HOURS={settings.upload_batch_hours})."
     )
     return _deleted_and_orphaned_files(settings, args)
+
+
+def _storage_preview(settings: Settings, args: argparse.Namespace) -> int:
+    """`storage-cleanup --dry-run`: what would be removed, nothing is. Exit 1 when versions
+    have no original file (after a restore: the files were not restored, or the wrong volume)
+    or when the orphans are more than the brake allows (ADR-038, ADR-041)."""
+    from baza_wiedzy.core.db.session import make_engine, make_session_factory
+    from baza_wiedzy.modules.documents import deletion
+    from baza_wiedzy.modules.documents.storage import LocalStorage
+
+    storage = LocalStorage(settings.storage_dir)
+    engine = make_engine(settings)
+    try:
+        with make_session_factory(engine)() as db:
+            pending = deletion.pending_file_deletions(db)
+            orphans, scanned = deletion.unreferenced(
+                db, storage, int(max(args.orphans_older_than, 1) * 3600)
+            )
+            missing, versions = deletion.missing_originals(db, storage)
+    finally:
+        engine.dispose()
+    limit = max(10, scanned // 100)
+    print("Dry run: nothing is removed.")
+    print(f"Files of deleted versions to remove: {pending}.")
+    print(
+        f"Originals that no version refers to: {len(orphans)} of {scanned} (brake above {limit})."
+    )
+    print(f"Versions without their original file: {len(missing)} of {versions}.")
+    for version_id in missing[:20]:
+        print(f"  {version_id}")
+    if missing:
+        print("Files are missing: restore them (or check the storage volume) before anything else.")
+        return 1
+    if len(orphans) > limit:
+        print("Too many unreferenced originals: check DATABASE_URL and the last restore.")
+        return 1
+    return 0
 
 
 def _deleted_and_orphaned_files(settings: Settings, args: argparse.Namespace) -> int:
@@ -476,16 +544,17 @@ def _reprocess(args: argparse.Namespace) -> int:
     from baza_wiedzy.modules.ingestion.services import api
     from baza_wiedzy.modules.ingestion.tasks import enqueue
 
-    if not (args.ids or args.failed or args.stuck):
-        raise _CliError("Give document or version IDs, --failed or --stuck.")
+    if not (args.ids or args.failed or args.stuck or args.after_restore):
+        raise _CliError("Give document or version IDs, --failed, --stuck or --after-restore.")
     rt = _cli_runtime()
     try:
-        if args.stuck:
-            result = startup.recover(rt)
+        if args.stuck or args.after_restore:
+            result = startup.recover(rt, after_restore=args.after_restore)
             print(
                 f"Stuck versions: {result.requeued_stuck} queued again, {result.failed_stuck} "
                 f"failed (no attempts left); waiting versions queued again: "
-                f"{result.requeued_pending}."
+                f"{result.requeued_pending}; OCR queued again: {result.ocr_requeued}; "
+                f"previews queued again: {result.previews_requeued}."
             )
         targets: list[uuid.UUID] = []
         with rt.session_factory() as db:
@@ -757,6 +826,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     migrate.set_defaults(handler=_migrate)
 
+    schema_compare = commands.add_parser(
+        "schema-compare",
+        help="compare schema revisions of a backup with this code: same, older or newer "
+        "(no database needed)",
+    )
+    schema_compare.add_argument("revisions", nargs="+", metavar="REVISION")
+    schema_compare.set_defaults(handler=_schema_compare)
+
     revision = commands.add_parser(
         "revision", help="create an empty migration in the branch of a module (development)"
     )
@@ -869,6 +946,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="remove unreferenced originals even when there are more than max(10, 1%%)",
     )
+    cleanup.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="only report; exit 1 when versions have no original file (after a restore)",
+    )
     cleanup.set_defaults(handler=_storage_cleanup)
 
     reprocess = commands.add_parser(
@@ -883,6 +965,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--stuck",
         action="store_true",
         help="versions processing longer than INGEST_STALE_MINUTES, and waiting ones (no audit)",
+    )
+    reprocess.add_argument(
+        "--after-restore",
+        action="store_true",
+        help="like --stuck, but every version in processing and every running OCR counts as "
+        "stuck at once; only while no worker runs (restore.sh, ADR-041)",
     )
     reprocess.set_defaults(handler=_reprocess)
 

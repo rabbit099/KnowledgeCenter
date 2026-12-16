@@ -1,0 +1,37 @@
+# Restore test (Phase 6 stage B, ADR-041): backup.sh and restore.sh on a synthetic installation,
+# restored into a second Compose project and compared (scripts/restore_test.sh, make
+# restore-test). Runs when the operations scripts, the images or the Compose files change, and
+# for every release (release.yml calls it before publishing). Age keys are generated for the
+# run and removed with it; no secrets are used.
+name: Restore test
+
+on:
+  push:
+    branches: [main]
+    paths: ["scripts/**", "docker/**", "docker-compose*.yml", "tests/ops/**", ".github/workflows/restore-test.yml"]
+  pull_request:
+    paths: ["scripts/**", "docker/**", "docker-compose*.yml", "tests/ops/**", ".github/workflows/restore-test.yml"]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restore-test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  restore-test:
+    name: Backup, restore into a second project, compare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: age for the backup (Ubuntu package)
+        run: |
+          command -v age >/dev/null 2>&1 \
+            || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends age; }
+      - name: Build images, seed the source, backup, restore into the target, compare
+        run: make restore-test
