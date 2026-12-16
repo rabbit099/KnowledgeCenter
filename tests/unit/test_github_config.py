@@ -58,6 +58,13 @@ def test_dependabot_structure() -> None:
         assert update.get("directory") or update.get("directories")
 
 
+def test_every_dependabot_entry_has_the_14_day_cooldown() -> None:
+    """ADR-035: nothing newer than 14 days, in every ecosystem (2026-12-16)."""
+    config = load(ROOT / ".github" / "dependabot.yml")
+    for update in config["updates"]:
+        assert update.get("cooldown", {}).get("default-days") == 14, update["package-ecosystem"]
+
+
 def test_a_colon_in_an_unquoted_name_is_caught() -> None:
     """The bug of 2026-11-17 (ci.yml line 38): `name: text (a: b)` is not valid YAML."""
     with pytest.raises(yaml.YAMLError):

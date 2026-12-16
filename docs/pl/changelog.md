@@ -12,6 +12,7 @@ Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowan
 
 ### Zmieniono
 - `baza-wiedzy previews --missing` renderuje też ponownie podglądy oznaczone jako gotowe, których plików brakuje (po odtworzeniu: kopie pomijają podglądy).
+- Dependabot: wpis `uv` też ma 14-dniową karencję (ADR-035), teraz sprawdzaną testem dla każdego wpisu.
 
 ### Usunięto
 - Opisany wcześniej `env.backup` (kopia `.env` w każdej kopii): sekrety są teraz przechowywane osobno (deployment-operations.md, Backup).

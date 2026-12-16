@@ -12,6 +12,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 
 ### Changed
 - `baza-wiedzy previews --missing` also renders again previews marked ready whose files are missing (after a restore: backups leave the previews out).
+- Dependabot: the `uv` entry also has the 14-day cooldown (ADR-035), now checked for every entry by a test.
 
 ### Removed
 - The documented `env.backup` (a copy of `.env` inside each backup): secrets are kept separately now (deployment-operations.md, Backup).
