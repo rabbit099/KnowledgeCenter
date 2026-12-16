@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Preview") }} · {{ app_name }}{% endblock %}
+{% block content %}
+{% set download = "/documents/" ~ document.id ~ ("/download" if is_current else "/versions/" ~ version.id ~ "/download") %}
+{% set base = "/documents/" ~ document.id ~ "/versions/" ~ version.id ~ "/preview" %}
+<h1>{{ _("Preview") }}: {{ document.title }}</h1>
+<p><a href="/documents/{{ document.id }}">{{ _("Back to the document") }}</a> · {{ _("version %(no)s", no=version.version_no) }} · <a href="{{ download }}" rel="nofollow">{{ _("Download the original") }}</a></p>
+{% if ready %}
+  {% if version.preview_truncated %}<p class="warn" role="note">{{ _("The preview shows only the first %(n)s pages. The rest is in the file to download.", n=version.preview_pages) }}</p>{% endif %}
+  <nav class="pagination" aria-label="{{ _('Pages') }}">
+    {% if number > 1 %}<a href="{{ base }}?page={{ number - 1 }}" rel="prev">{{ _("Previous page") }}</a>{% endif %}
+    <span>{{ _("Page %(page)s of %(pages)s", page=number, pages=version.preview_pages) }}</span>
+    {% if number < version.preview_pages %}<a href="{{ base }}?page={{ number + 1 }}" rel="next">{{ _("Next page") }}</a>{% endif %}
+  </nav>
+  <p class="preview-page"><img src="{{ base }}/{{ number }}" alt="{{ _('Page %(page)s', page=number) }}"></p>
+  {% if version.preview_pages > 1 %}
+  <nav class="pagination" aria-label="{{ _('Pages') }}">
+    {% for n in range(1, version.preview_pages + 1) %}{% if n == number %}<strong>{{ n }}</strong>{% else %}<a href="{{ base }}?page={{ n }}">{{ n }}</a>{% endif %} {% endfor %}
+  </nav>
+  {% endif %}
+{% elif version.preview_status == "pending" %}
+  <p class="muted" role="status">{{ _("The preview is being prepared. Reload the page in a moment.") }} <a href="{{ base }}">{{ _("Reload") }}</a></p>
+{% elif version.preview_status in ("failed", "skipped") %}
+  <p class="warn" role="status">{{ _("Preview not available.") }} {{ _(version.preview_error) if version.preview_error else "" }}</p>
+{% else %}
+  <p class="muted" role="status">{{ _("No preview was prepared for this file. Download the original to read it.") }}</p>
+{% endif %}
+{% endblock %}

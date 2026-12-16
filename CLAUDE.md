@@ -9,7 +9,7 @@ Internal company knowledge base. Users upload documents (PDF, DOCX, DOC, TXT, EM
 - Runs in Docker (Compose) on a Linux server. One person (Jakub, IT specialist) builds it with Claude Code and operates it. Everything must be simple to run, update, back up and debug.
 - Working name: "Baza Wiedzy". The name is configurable (`APP_NAME`); never hard-code it in code or templates.
 - UI language: Polish, through gettext/Babel catalogs (other languages can be added later). Code, comments, commit messages and this file: English. Documentation: English **and** Polish (section 9).
-- Scale: ~200 documents at start. Design and test for up to 20,000 documents and 100 users.
+- Scale: about 40 users and about 100 documents at start, plus an import of older documents of unknown size. Design and test for up to 20,000 documents and 100 users.
 
 ## 2. MVP scope
 
@@ -34,8 +34,8 @@ Out of scope unless explicitly requested: SSO/Kerberos, per-category access cont
 | Web | FastAPI + Jinja2 + HTMX (server-rendered, no SPA, no Node build step if avoidable) |
 | DB access | SQLAlchemy 2.x (sync) + psycopg 3, Alembic migrations |
 | Database | PostgreSQL 16 (custom image with the Polish Hunspell dictionary), extensions `pg_trgm`, `unaccent` |
-| Queue | Dramatiq + Redis (parsing in the `worker` service, OCR in `ocr-worker`, queue `ocr`; ADR-033) |
-| PDF text | pypdfium2 (per page) |
+| Queue | Dramatiq + Redis (parsing in the `worker` service, queue `ingestion`; index refresh in the same processes, queue `search`, ADR-036; page previews there too, queue `preview`, ADR-039; OCR in `ocr-worker`, queue `ocr`; ADR-033) |
+| PDF text | pypdfium2 (per page); page previews also pypdfium2, encoded to WebP by Pillow (ADR-039) |
 | OCR | OCRmyPDF + Tesseract (`pol` + `eng`) |
 | DOCX | python-docx with a raw-XML fallback |
 | DOC | LibreOffice headless conversion (isolated profile, timeout) |
@@ -78,9 +78,9 @@ baza-wiedzy/
 │   │   ├── admin/         # admin panel skeleton
 │   │   └── web/           # base templates, static/, locale/ (gettext)
 │   └── modules/
-│       ├── documents/     # module.py, routes, models, visibility.py, lifecycle.py, download.py, batches.py (multi-upload results), services/api.py, storage
-│       ├── ingestion/     # module.py, extractors/, pipeline.py, sandbox.py, outbox.py, language.py, tasks.py (queues ingestion, ocr), ocr.py, services/api.py
-│       └── search/        # module.py, models.py, backend.py (SearchBackend), postgres.py (queries, ranking), identifiers.py, indexer.py, snippets.py, routes, services/api.py
+│       ├── documents/     # module.py, routes, models, visibility.py, lifecycle.py, versions.py (new versions, title/description, history), download.py, batches.py (multi-upload results), categories.py + admin_routes.py (flat categories, ADR-037), deletion.py (hard deletion, file tombstones), duplicates.py (duplicate report, ADR-038), previews.py (page preview state, ADR-039), services/api.py, storage
+│       ├── ingestion/     # module.py, extractors/, pipeline.py, sandbox.py, outbox.py, language.py, tasks.py (queues ingestion, ocr, preview), ocr.py, preview.py + preview_child.py (page previews of PDFs, ADR-039), services/api.py
+│       └── search/        # module.py, models.py, backend.py (SearchBackend), postgres.py (queries, ranking), identifiers.py, indexer.py, tasks.py (search.refresh_document), snippets.py, routes, services/api.py
 ├── tests/             # unit/, integration/, search_golden/, fixtures/ (synthetic generators: samples.py, ole2.py, msg.py; search_corpus.py: golden corpus + make probki)
 ├── scripts/           # check_docs.py, check_release.py, smoke_test.sh, offline_bundle.sh, make_samples.py; later update.sh, rollback.sh, backup.sh, restore.sh
 ├── docs/
@@ -91,7 +91,7 @@ baza-wiedzy/
 
 ## 5. Commands (keep the Makefile as the single entry point)
 
-`make up` · `make down` · `make logs` · `make test` · `make test-db` · `make smoke` · `make lint` (incl. `make lint-workflows`) · `make fmt` · `make migrate` · `make revision branch=<branch> m="message"` · `make shell` · `make seed-samples` · `make probki DIR=<dir>` · `make perf N=<docs>` (manual) · `make perf-ocr PAGES=<n> [BEST=1]` (manual) · `make relevance DIR=<docs> QUERIES=<file> AS=<user> [OCR=1]` (local only; company files never inside the public repository) · `make docs-check` · `make messages` · `make build`
+`make up` · `make down` · `make logs` · `make test` · `make test-db` · `make smoke` · `make lint` (incl. `make lint-workflows`) · `make fmt` · `make migrate` · `make revision branch=<branch> m="message"` · `make shell` · `make seed-samples` · `make probki DIR=<dir>` · `make perf N=<docs>` (manual) · `make perf-ocr PAGES=<n> [BEST=1]` (manual) · `make perf-preview DOCS=<n>` (manual) · `make relevance DIR=<docs> QUERIES=<file> AS=<user> [OCR=1]` (local only; company files never inside the public repository) · `make docs-check` · `make messages` · `make build`
 
 If you add or rename a command, update this section and `docs/*/deployment-operations.md`.
 
@@ -115,8 +115,8 @@ One codebase, one container image per role (`app`, `worker`), modules selected a
 - Enabled through `ENABLED_MODULES` (env). At startup the registry validates `requires` and fails with a readable error if a required module is missing. `ingestion` and `search` require `documents`; `search` also requires `ingestion`.
 - **Manifest** (`module.py`, `manifest = ModuleManifest(...)`): name, version, requires, permissions, menu items, routers, templates, migrations branch and path, settings schema, background tasks, CLI commands, event subscriptions (`on_register`). Code references in a manifest are lazy strings (`package.module:attr`), so reading manifests imports nothing heavy.
 - **Boundaries**: a module never imports the internals of another module. Allowed: `baza_wiedzy.core.*` and another module's `services/api.py` (only if declared in `requires`). Everything else goes through in-process events defined in `core/events.py`. Enforced by import-linter (`make lint`, CI). Do not weaken the contracts to make a change compile; change the design.
-- **Events** are synchronous and in-process; the bus persists nothing. Payloads carry identifiers only. An event that must not be lost goes through the publisher's outbox table, written in the same transaction as the result and redelivered until it succeeds (`document.version.extracted` via `ing_outbox`, ADR-020), so handlers must be idempotent. Current events: `document.version.uploaded`, `document.version.extracted`, `document.published`. New events and their payloads are added to `core/events.py` and documented in the module docs.
-- **Data ownership**: every module owns its tables, prefixed `doc_` (documents), `ing_` (ingestion), `srch_` (search); core tables have no prefix. No module reads or writes another module's tables directly; it calls that module's `services/api.py`. A foreign key may point to a table of a module that this module `requires`. `documents` owns document and version rows, processing status and e-mail metadata; `ingestion` owns the extracted text (`ing_parts`), its notes and outbox, and updates status and e-mail metadata through `documents.services.api`; `search` owns its index (`srch_parts`, `srch_documents`), copies the text through `ingestion.services.api` and the metadata through `documents.services.api` after `document.version.extracted` (ADR-020, ADR-026), and gets visibility, the searched version and the filters from `documents.services.api.search_scope` in SQL.
+- **Events** are synchronous and in-process; the bus persists nothing. Payloads carry identifiers only. An event that must not be lost goes through the publisher's outbox table, written in the same transaction as the result and redelivered until it succeeds (`document.version.extracted` via `ing_outbox`, ADR-020), so handlers must be idempotent. Current events: `document.version.uploaded`, `document.version.extracted`, `document.published`, `document.metadata.changed`, `document.version.deleted` (the last three make `search` enqueue `search.refresh_document`; lost messages are found by the worker start, ADR-036, ADR-038). New events and their payloads are added to `core/events.py` and documented in the module docs.
+- **Data ownership**: every module owns its tables, prefixed `doc_` (documents), `ing_` (ingestion), `srch_` (search); core tables have no prefix. No module reads or writes another module's tables directly; it calls that module's `services/api.py`. A foreign key may point to a table of a module that this module `requires`. `documents` owns document and version rows, categories and their assignments (ADR-037), processing status and e-mail metadata; `ingestion` owns the extracted text (`ing_parts`), its notes and outbox, and updates status and e-mail metadata through `documents.services.api`; `search` owns its index (`srch_parts`, `srch_documents`), copies the text through `ingestion.services.api` and the metadata through `documents.services.api` after `document.version.extracted` (ADR-020, ADR-026), indexes only the latest and the published version of each document (ADR-036), and gets visibility, the searched version and the filters (categories included; they are never copied into the index) from `documents.services.api.search_scope` in SQL.
 - **Visibility rule**: `documents.services.api` provides the SQL fragment that implements document visibility (`visibility.py`: owner sees own documents in every state, drafts need `documents.read_drafts`, published `documents.read`, archived `documents.edit_any`); `search` injects it into its queries. Visibility stays in SQL.
 - **Migrations**: one Alembic branch per module (`branch_labels`) plus a `core` branch; a branch that `requires` another has `depends_on` it. `baza-wiedzy migrate` upgrades **all** branches, independent of `ENABLED_MODULES` (the schema is always complete); `/ready` compares the database with all script heads.
 - **Permissions**: the catalog is assembled from manifests. Codes are fixed in code; admins combine them into roles but never invent codes. A code may declare required codes (`Permission.requires`); the role editor refuses a role without them (ADR-025).
@@ -200,5 +200,5 @@ Code works and is typed; tests pass; `make lint` and `make docs-check` pass; doc
 4. Backup destination and monitoring integration (`/ready` exists; backup scripts come in Phase 6; destination decided later).
 5. Decided 2026-11-12: Readers do not see archived documents.
 6. Is a virus scan (ClamAV) required by company policy? Default: optional `antivirus` profile, off.
-7. Expected size: "about 200" at start — documents or users? Design for 20,000 documents and 100 users until confirmed.
+7. Decided 2026-12-07: about 40 users and about 100 documents at start, plus an import of older documents of unknown size; design target unchanged (20,000 documents, 100 users).
 8. Decided 2026-11-17 (ADR-020): outbox table in `ingestion` for `document.version.extracted`, thin events, redelivery at worker start and by `baza-wiedzy events redeliver`; lost uploads are covered by `processing_status` (pending versions are enqueued at worker start).

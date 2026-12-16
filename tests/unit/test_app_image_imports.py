@@ -6,7 +6,7 @@ from __future__ import annotations
 import subprocess
 import sys
 
-WORKER_ONLY = ("docx", "lingua", "lxml", "ocrmypdf", "pypdfium2", "pikepdf")
+WORKER_ONLY = ("docx", "lingua", "lxml", "ocrmypdf", "pypdfium2", "pikepdf", "PIL")
 
 SCRIPT = f"""
 import sys

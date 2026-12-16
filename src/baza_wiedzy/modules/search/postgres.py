@@ -12,7 +12,8 @@ One search is one transaction with `statement_timeout` (SEARCH_TIMEOUT_MS):
    more than an exact match);
 4. exclusions (-word, -"phrase") remove the whole document when any part or the metadata
    contains them;
-5. count(*) OVER () gives the number of documents (ranking reads every match anyway);
+5. count(*) OVER () gives the number of documents (ranking reads every match anyway), and the
+   category facet (ADR-037) is computed in the same statement from the same matches;
 6. ts_headline only for the parts of the visible page, with sentinels (snippets.py).
 If ranking exceeds the time limit, the search runs again without ranking, newest first, and the
 page says so; if that is too slow as well, SearchTimeout. Parameters are always bound; the
@@ -30,6 +31,8 @@ from typing import Any
 from sqlalchemy import (
     ColumnElement,
     Float,
+    ScalarSelect,
+    String,
     case,
     cast,
     exists,
@@ -42,8 +45,9 @@ from sqlalchemy import (
     text,
     true,
     union,
+    union_all,
 )
-from sqlalchemy.dialects.postgresql import REGCONFIG, TSQUERY, distinct_on
+from sqlalchemy.dialects.postgresql import JSONB, REGCONFIG, TSQUERY, distinct_on
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -95,6 +99,38 @@ def _or(*queries: ColumnElement[Any]) -> ColumnElement[Any]:
 
 def _matches(tsv: Any, query: Any) -> ColumnElement[bool]:
     return tsv.op("@@")(query)  # type: ignore[no-any-return]
+
+
+def _facets(docs: Any) -> ScalarSelect[Any]:
+    """Facet of the categories (ADR-037) over every result of the search: `docs` is the CTE of
+    all matching documents (visibility and filters of search_scope, query, exclusions), so the
+    numbers never count a document the user cannot find. One JSON object {category id: n,
+    "none": n}, computed once per statement (an uncorrelated subquery reading the same CTE as
+    the page)."""
+    links = documents.category_links("facet_links")
+    any_link = documents.category_links("facet_any")
+    per_category = (
+        select(
+            cast(links.c.category_id, String).label("key"),
+            func.count().label("n"),
+        )
+        .select_from(docs.join(links, links.c.document_id == docs.c.document_id))
+        .group_by(links.c.category_id)
+    )
+    without = (
+        select(
+            literal(documents.NO_CATEGORY).label("key"),
+            func.count().label("n"),
+        )
+        .select_from(docs)
+        .where(~exists(select(1).where(any_link.c.document_id == docs.c.document_id)))
+    )
+    rows = union_all(per_category, without).subquery("facet_rows")
+    return (
+        select(func.coalesce(func.jsonb_object_agg(rows.c.key, rows.c.n), cast("{}", JSONB)))
+        .where(rows.c.n > 0)
+        .scalar_subquery()
+    )
 
 
 class PostgresBackend:
@@ -156,6 +192,7 @@ class PostgresBackend:
                 size=page.size,
                 by_date_fallback=True,
                 notice=page.notice,
+                facets=page.facets,
             )
         return page
 
@@ -208,6 +245,8 @@ class PostgresBackend:
                 since=request.since,
                 before=request.before,
                 include_archived=request.include_archived,
+                categories=request.categories,
+                uncategorised=request.uncategorised and not request.categories,
             ),
         )
         p = SearchPart
@@ -341,6 +380,7 @@ class PostgresBackend:
         )
         max_pages = self.settings.search_max_pages
         page_no = max(1, min(request.page, max_pages))
+        facets = _facets(ranked_docs)
         rows = list(
             db.execute(
                 select(
@@ -348,16 +388,28 @@ class PostgresBackend:
                     ranked_docs.c.part_id,
                     ranked_docs.c.score,
                     func.count().over().label("total"),
+                    facets.label("facets"),
                 )
                 .order_by(*order, ranked_docs.c.document_id)
                 .limit(size)
                 .offset((page_no - 1) * size)
             ).all()
         )
-        total = int(rows[0].total) if rows else self._count_if_beyond(db, ranked_docs, page_no)
+        if rows:
+            total, facet_counts = int(rows[0].total), rows[0].facets
+        else:
+            total = self._count_if_beyond(db, ranked_docs, page_no)
+            facet_counts = db.scalar(select(facets)) if total else {}
         pages = min(max_pages, -(-total // size)) if total else 0
         hits = self._details(db, user, request, q, rows) if rows else []
-        return SearchPage(hits=hits, total=total, page=page_no, pages=pages, size=size)
+        return SearchPage(
+            hits=hits,
+            total=total,
+            page=page_no,
+            pages=pages,
+            size=size,
+            facets={str(k): int(v) for k, v in (facet_counts or {}).items()},
+        )
 
     def _count_if_beyond(self, db: Session, docs: Any, page_no: int) -> int:
         """No row on this page: the total (for a page number past the end), or 0."""
@@ -376,6 +428,7 @@ class PostgresBackend:
         info = {
             r.document_id: r for r in db.execute(select(scope).where(scope.c.document_id.in_(ids)))
         }
+        labels = documents.categories_of(db, list(info))
         part_ids = [row.part_id for row in rows if row.part_id is not None]
         parts: dict[int, Any] = {}
         if part_ids:
@@ -432,6 +485,7 @@ class PostgresBackend:
                     chunk_no=part.chunk_no if part is not None else 1,
                     language=part.language if part is not None else None,
                     ocr_applied=bool(part.ocr_applied) if part is not None else False,
+                    categories=tuple(name for _, name in labels.get(doc.document_id, [])),
                 )
             )
         return hits

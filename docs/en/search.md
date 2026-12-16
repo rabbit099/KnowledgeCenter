@@ -1,6 +1,6 @@
 # Search
 
-> Applies to: v0.5.1 · Last reviewed: 2026-12-07
+> Applies to: v0.6.0 · Last reviewed: 2026-12-16
 
 Search is PostgreSQL full-text search (FTS), not OCR. OCR only produces text from scanned pages; after that, every document is searched the same way.
 
@@ -34,6 +34,8 @@ Chunking keeps each tsvector under the 1 MB PostgreSQL limit: PDFs are split per
 `srch_documents` holds one row per version with the metadata matched separately: title and e-mail subject (weight A), file name with separators turned into spaces, sender and recipients (weight B), in the same three configurations, and `meta_fold` (lower case, no diacritics) with a trigram index for near matches.
 
 The `search` module owns its index; the text is owned by `ingestion` (`ing_parts`, ADR-020), the metadata by `documents`. On the event `document.version.extracted` (identifiers only, delivered at least once through the ingestion outbox) `search` reads the parts with `ingestion.services.api.parts_of` and the metadata with `documents.services.api.index_metadata` and replaces all rows of that version in one transaction under an advisory lock, so repeating the event is harmless. Parts without text (a scanned page before OCR) are skipped. The worker start indexes every extracted version that has no rows (a new installation, a lost event). Rows are per version; which version is searched (the published one, or the latest of a draft) is decided by `documents.services.api.search_scope`, so publishing, unpublishing, archiving and restoring take effect at once without reindexing, and Phase 5 can add versions without rebuilding the index. After OCR (Phase 4) ingestion stores the parts again and writes the event again, and search replaces the rows.
+
+**Versions** (ADR-036): only the latest and the published version of each document are indexed (at most two per document). A draft is searched in its latest version, a published or archived document in its published version (`search_scope` picks it in SQL), so a new version that waits for publication is found only by people who see the history, never by readers. After a publication (also of an older version) or a title edit the worker re-indexes the document (`search.refresh_document`): an older version is indexed again from `ing_parts`, without a new extraction; rows of versions that are no longer indexable are removed. The removal decides in its own SQL statement, so it never removes the rows of a version published or uploaded meanwhile. The description of a document is not indexed.
 
 ## Query processing
 
@@ -101,7 +103,7 @@ The visibility rule is owned by the `documents` module: `documents.services.api`
 
 ## Filters and pagination
 
-Filters (all in the URL of a plain GET form, applied in the SQL of `search_scope`): file type (PDF, Word = DOC/DOCX, e-mail = EML/MSG, text = TXT), language of the matching part (`pl`, `en`, `unknown`; metadata-only matches are left out when a language is chosen), author (owner of the document), date from/to (local days, Europe/Warsaw; e-mail: sending date, otherwise upload date), "Pokaż zarchiwizowane" (only for users who may see archived documents). Categories come in Phase 5. Sorting: relevance or date. Pages: `SEARCH_PAGE_SIZE` (20) results, numbered links, at most `SEARCH_MAX_PAGES` (50); the number of documents found is exact (`count(*) OVER ()`, free while ranking reads every match).
+Filters (all in the URL of a plain GET form, applied in the SQL of `search_scope`): file type (PDF, Word = DOC/DOCX, e-mail = EML/MSG, text = TXT), language of the matching part (`pl`, `en`, `unknown`; metadata-only matches are left out when a language is chosen), author (owner of the document), date from/to (local days, Europe/Warsaw; e-mail: sending date, otherwise upload date), "Pokaż zarchiwizowane" (only for users who may see archived documents). Category (ADR-037): any of the chosen categories (OR, `EXISTS` on `doc_document_categories`), or "without a category" (used only when no category is chosen); categories are not in the index, so assigning or renaming one needs no reindex. Facet: one JSON object per search, computed in the same statement from the same matching documents (visibility, query, exclusions, filters), so its numbers count only what the user can find, over all pages. Sorting: relevance or date. Pages: `SEARCH_PAGE_SIZE` (20) results, numbered links, at most `SEARCH_MAX_PAGES` (50); the number of documents found is exact (`count(*) OVER ()`, free while ranking reads every match).
 
 ## Limits and privacy
 
@@ -189,12 +191,14 @@ The `tsv_*` columns are generated from `text_content` and `ident_terms`. Command
 
 | Command | When | Expected output |
 |---|---|---|
-| `search-check` | any time; after an upgrade; when a document is not found | `Extracted versions: N`, counts of `not indexed`, `different number of parts`, `indexed but no longer extracted` (identifiers only), then `Search index OK.` (exit 0) or a hint to reindex (exit 1) |
+| `search-check` | any time; after an upgrade; when a document is not found | `Extracted versions: N`, counts of `not indexed`, `different number of parts`, `indexed but no longer extracted or an older version`, `title or description changed after indexing` (identifiers only), then `Search index OK.` (exit 0) or a hint to reindex (exit 1) |
 | `reindex-search --missing` | `search-check` reported differences | `Indexed N version(s); removed M orphaned; took T s.` |
 | `reindex-search --all` | after changing a dictionary, stop-word list, configuration or the identifier rules | the same line; rewrites every row (which recomputes the generated columns), then `REINDEX` of both tables |
 | `reindex-search --document ID` / `--version ID` | one document | the same line |
 
 The worker start runs the `--missing` part by itself (log line `search: indexed N version(s) missing from the index`). Document the duration of `--all` for the current data size here after the first real run.
+
+After a title or description edit `search-check` lists the document under `title or description changed after indexing` until the worker has re-indexed it (seconds); if it stays there, the message was lost: `reindex-search --missing` (or a worker restart) fixes it. Rows of older versions (`indexed but no longer extracted or an older version`) are removed the same way.
 
 ## Golden tests
 

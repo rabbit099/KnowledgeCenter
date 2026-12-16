@@ -47,6 +47,7 @@ def app(migrated: Settings) -> Iterator[FastAPI]:
         app.state.published_events = []
         app.state.events.subscribe(DOCUMENT_PUBLISHED, app.state.published_events.append)
         yield app
+        app.state.engine.dispose()  # free the connections for the next modules
 
 
 CUSTOM = {
@@ -348,7 +349,7 @@ def test_download_headers_name_and_audit(app: FastAPI, clients: dict[str, TestCl
         document = db.get(Document, doc_id)
     assert entry is not None and document is not None
     assert entry.actor_user_id == app.state.users["reader"].id
-    assert entry.details == {"version_id": str(document.published_version_id)}
+    assert entry.details == {"version_id": str(document.published_version_id), "version_no": 1}
 
 
 def test_download_follows_visibility(app: FastAPI, clients: dict[str, TestClient]) -> None:

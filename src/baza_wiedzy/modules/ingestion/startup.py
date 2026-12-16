@@ -10,9 +10,11 @@
    OCR worker was killed, e.g. out of memory) become "OCR nieudany" (not retried by
    themselves); one OCR message is sent per version still "queued" (lost messages). Versions
    "wymaga OCR" without a decision are NOT started: that is `baza-wiedzy ocr --pending`.
-5. Undelivered outbox entries are delivered (SKIP LOCKED), old delivered ones removed.
+5. Page previews still "pending" (ADR-039): enqueued again (lost messages; a second message
+   for a version already rendered does nothing).
+6. Undelivered outbox entries are delivered (SKIP LOCKED), old delivered ones removed.
 
-Steps 2-5 run in one worker process at a time (a Redis lock for 60 s), because all processes
+Steps 2-6 run in one worker process at a time (a Redis lock for 60 s), because all processes
 start together.
 """
 
@@ -24,7 +26,7 @@ from dataclasses import dataclass
 from baza_wiedzy.core.runtime import Runtime
 from baza_wiedzy.modules.documents.services import api as documents
 from baza_wiedzy.modules.ingestion import outbox, pipeline
-from baza_wiedzy.modules.ingestion.tasks import enqueue, enqueue_ocr
+from baza_wiedzy.modules.ingestion.tasks import enqueue, enqueue_ocr, enqueue_preview
 
 log = logging.getLogger(__name__)
 LOCK_KEY = "bw:ingestion:recovery"
@@ -37,6 +39,7 @@ class Recovery:
     requeued_pending: int
     ocr_failed: int = 0
     ocr_requeued: int = 0
+    previews_requeued: int = 0
 
 
 def recover(rt: Runtime) -> Recovery:
@@ -57,12 +60,17 @@ def recover(rt: Runtime) -> Recovery:
         )
     if ocr_queued:
         enqueue_ocr(settings, count=len(ocr_queued))
+    with rt.session_factory() as db:
+        waiting_previews = documents.previews.pending(db)
+    for version_id in waiting_previews:
+        enqueue_preview(version_id, settings)
     return Recovery(
         len(requeued),
         len(failed),
         len(set(pending) - set(requeued)),
         ocr_failed=len(ocr_failed),
         ocr_requeued=len(ocr_queued),
+        previews_requeued=len(waiting_previews),
     )
 
 
@@ -77,12 +85,14 @@ def on_worker_start(rt: Runtime) -> None:
     pruned = outbox.prune(rt.session_factory, older_than_days=rt.settings.outbox_retention_days)
     log.info(
         "ingestion: startup recovery: stuck requeued=%s stuck failed=%s pending requeued=%s "
-        "ocr failed=%s ocr requeued=%s events delivered=%s failed=%s pruned=%s",
+        "ocr failed=%s ocr requeued=%s previews requeued=%s events delivered=%s failed=%s "
+        "pruned=%s",
         result.requeued_stuck,
         result.failed_stuck,
         result.requeued_pending,
         result.ocr_failed,
         result.ocr_requeued,
+        result.previews_requeued,
         delivery.delivered,
         delivery.failed,
         pruned,

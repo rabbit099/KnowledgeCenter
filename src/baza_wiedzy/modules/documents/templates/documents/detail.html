@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "documents/_macros.html" import state_badge %}
+{% from "documents/_macros.html" import state_badge, status_badge, ocr_badge %}
 {% from "admin/_macros.html" import csrf with context %}
 {% block title %}{{ document.title }} · {{ app_name }}{% endblock %}
 {% block content %}
@@ -15,10 +15,20 @@
   "unpublish": _("The document was unpublished; it is a draft again."),
   "archive": _("The document was archived."),
   "restore": _("The document was restored as a draft."),
+  "publish_version": _("The chosen version is published now."),
+  "version_uploaded": _("The new version was uploaded. Processing runs in the background; readers still see the published version until you publish the new one."),
+  "metadata": _("The changes were saved."),
+  "metadata_unchanged": _("Nothing changed."),
+  "version_deleted": _("The version was deleted permanently."),
+  "version_gone": _("The version does not exist (it may have been deleted already)."),
 } %}
 {% if done in done_messages %}<p class="ok" role="status">{{ done_messages[done] }}</p>{% endif %}
 {% if done == "busy" %}<p class="fail" role="alert">{{ _("The document is being processed right now; try again when it has finished.") }}</p>{% endif %}
-{% if error %}<p class="fail" role="alert">{{ _(error) }}</p>{% endif %}
+{% if error %}<p class="fail" role="alert">{{ _(error, **error_values) }}</p>{% endif %}
+{% if history and published_version and document.status == "published" and document.latest_version_id != document.published_version_id %}
+{% set latest = history[0] %}
+<p class="warn" role="note">{{ _("A newer version (%(new)s) waits for publication; readers see version %(pub)s.", new=latest.version_no, pub=published_version.version_no) }}</p>
+{% endif %}
 {% if duplicates %}
 <p class="fail" role="alert">{{ _("Possible duplicate: a file with identical content already exists in:") }}
   {% for d in duplicates %}<a href="/documents/{{ d.id }}">{{ d.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
@@ -32,12 +42,20 @@
 <dl class="facts">
   <dt>{{ _("Status") }}</dt><dd>{{ state_badge(document.status) }}{% if document.published_at and document.status == "published" %} <span class="muted">{{ _("since %(when)s", when=document.published_at.astimezone(tz).strftime("%Y-%m-%d %H:%M")) }}</span>{% endif %}{% if document.archived_at and document.status == "archived" %} <span class="muted">{{ _("since %(when)s", when=document.archived_at.astimezone(tz).strftime("%Y-%m-%d %H:%M")) }}</span>{% endif %}</dd>
   {% if version.ocr_applied %}<dt>{{ _("Text") }}</dt><dd><span class="badge badge-ocr">{{ _("text from OCR") }}</span> <span class="muted">{{ _("Recognised automatically from scanned pages: words and especially numbers (tax numbers, account and phone numbers, dates) may contain errors. Check them in the original before relying on them.") }}</span></dd>{% endif %}
+  <dt>{{ _("Version") }}</dt><dd>{{ version.version_no }}{% if published_version and version.id == published_version.id and document.published_at %} <span class="muted">({{ _("published %(when)s", when=document.published_at.astimezone(tz).strftime("%Y-%m-%d %H:%M")) }})</span>{% elif history and published_version %} <span class="muted">({{ _("published: version %(no)s", no=published_version.version_no) }})</span>{% endif %}</dd>
+  {% if doc_categories %}<dt>{{ _("Categories") }}</dt><dd>{% for _id, name in doc_categories %}<span class="badge badge-category">{{ name }}</span> {% endfor %}</dd>{% endif %}
+  {% if document.description %}<dt>{{ _("Description") }}</dt><dd class="pre-line">{{ document.description }}</dd>{% endif %}
   <dt>{{ _("File") }}</dt><dd>{{ version.original_filename }} ({{ version.kind|upper }}, {{ version.size_bytes|filesize }})</dd>
   <dt>SHA-256</dt><dd><code>{{ version.sha256 }}</code></dd>
   <dt>{{ _("Uploaded") }}</dt><dd>{{ version.uploaded_at.astimezone(tz).strftime("%Y-%m-%d %H:%M") }}</dd>
 </dl>
 <div class="actions document-actions">
   <a class="button" href="/documents/{{ document.id }}/download" rel="nofollow">{{ _("Download the original") }}</a>
+  {% if version.kind == "pdf" %}
+    {% if version.preview_status == "ready" %}<a class="button" href="/documents/{{ document.id }}/versions/{{ version.id }}/preview">{{ _("Preview") }}</a>
+    {% elif version.preview_status == "pending" %}<span class="muted">{{ _("The preview is being prepared.") }}</span>
+    {% elif version.preview_status in ("failed", "skipped") %}<span class="muted">{{ _("Preview not available.") }}</span>{% endif %}
+  {% endif %}
   {% set action_labels = {"publish": _("Publish"), "unpublish": _("Unpublish"), "archive": _("Archive"), "restore": _("Restore")} %}
   {% for action in actions %}
   <form method="post" action="/documents/{{ document.id }}/lifecycle" class="inline">
@@ -47,8 +65,87 @@
     <button type="submit" class="button">{{ action_labels[action] }}</button>
   </form>
   {% endfor %}
+  {% if may_delete %}<a class="button danger" href="/documents/{{ document.id }}/delete">{{ _("Delete permanently…") }}</a>{% endif %}
 </div>
-<h2>{{ _("Processing") }}</h2>
+{% if history %}
+<h2>{{ _("Versions") }}</h2>
+<table class="grid versions">
+  <thead><tr><th>{{ _("Version") }}</th><th>{{ _("Uploaded") }}</th><th>{{ _("By") }}</th><th>{{ _("File") }}</th><th>{{ _("Processing") }}</th><th>{{ _("Note") }}</th><th>{{ _("Actions") }}</th></tr></thead>
+  <tbody>
+  {% for v in history %}
+    <tr>
+      <td>{{ v.version_no }}{% if v.id == document.published_version_id %} <span class="badge badge-state-published">{{ _("published") }}</span>{% endif %}{% if v.id == document.latest_version_id %} <span class="badge">{{ _("latest") }}</span>{% endif %}</td>
+      <td>{{ v.uploaded_at.astimezone(tz).strftime("%Y-%m-%d %H:%M") }}</td>
+      <td>{{ uploaders.get(v.uploaded_by, "—") }}</td>
+      <td>{{ v.original_filename }} ({{ v.kind|upper }}, {{ v.size_bytes|filesize }})</td>
+      <td>{{ status_badge(v.processing_status) }}{{ ocr_badge(v) }}</td>
+      <td>{{ v.note or "" }}</td>
+      <td>
+        <a href="/documents/{{ document.id }}/versions/{{ v.id }}/download" rel="nofollow">{{ _("Download") }}</a>
+        {% if v.kind == "pdf" and v.preview_status == "ready" %}<a href="/documents/{{ document.id }}/versions/{{ v.id }}/preview">{{ _("Preview") }}</a>{% endif %}
+        {% if v.id in publishable %}
+        <form method="post" action="/documents/{{ document.id }}/lifecycle" class="inline">
+          {{ csrf() }}
+          <input type="hidden" name="action" value="{{ 'publish_version' if document.status == 'published' else 'publish' }}">
+          <input type="hidden" name="expected" value="{{ document.status }}">
+          <input type="hidden" name="version" value="{{ v.id }}">
+          <button type="submit" class="secondary">{{ _("Publish this version") }}</button>
+        </form>
+        {% endif %}
+        {% if may_delete and history|length > 1 %}
+        <a href="/documents/{{ document.id }}/versions/{{ v.id }}/delete">{{ _("Delete…") }}</a>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% if can_edit %}
+{% if document.status != "archived" %}
+<details class="edit-box"{% if error and done is none %} open{% endif %}>
+  <summary>{{ _("Upload a new version") }}</summary>
+  {# Plain multipart POST (works without JavaScript); the CSRF token must stay the FIRST field. #}
+  <form class="stack" method="post" action="/documents/{{ document.id }}/versions" enctype="multipart/form-data">
+    {{ csrf() }}
+    <label>{{ _("File (PDF, DOCX, DOC, TXT, EML, MSG; up to %(mb)s MB)", mb=max_mb) }}
+      <input type="file" name="file" required accept=".pdf,.docx,.doc,.txt,.eml,.msg">
+    </label>
+    <label>{{ _("What changed (optional, seen by people who see the version history)") }}
+      <input type="text" name="note" maxlength="500">
+    </label>
+    <button type="submit">{{ _("Upload the new version") }}</button>
+  </form>
+  {% if document.status == "published" %}<p class="muted">{{ _("Readers keep seeing the published version until the new one is published.") }}</p>{% endif %}
+</details>
+{% endif %}
+<details class="edit-box">
+  <summary>{{ _("Edit the title, description and categories") }}</summary>
+  <form class="stack" method="post" action="/documents/{{ document.id }}/metadata">
+    {{ csrf() }}
+    <label>{{ _("Title") }}
+      <input type="text" name="title" maxlength="300" required value="{{ document.title }}">
+    </label>
+    <label>{{ _("Description (optional)") }}
+      <textarea name="description" maxlength="2000" rows="4">{{ document.description or "" }}</textarea>
+    </label>
+    {% if all_categories %}
+    <input type="hidden" name="categories_form" value="1">
+    {% set assigned = doc_categories|map(attribute=0)|list %}
+    <fieldset class="category-filter">
+      <legend>{{ _("Categories") }}</legend>
+      {% for c in all_categories %}
+      <label class="check"><input type="checkbox" name="category" value="{{ c.id }}"{% if c.id in assigned %} checked{% endif %}> {{ c.name }}</label>
+      {% endfor %}
+    </fieldset>
+    {% elif has_perm("categories.manage") %}
+    <p class="muted">{{ _("No categories yet: add them in Administration → Categories.") }}</p>
+    {% endif %}
+    <button type="submit">{{ _("Save") }}</button>
+  </form>
+</details>
+{% endif %}
+<h2>{{ _("Processing") }}{% if history and history|length > 1 %} <span class="muted">({{ _("version %(no)s", no=version.version_no) }})</span>{% endif %}</h2>
 <div id="processing">{% include "documents/_status.html" %}</div>
 <p><a href="/documents">{{ _("Back to my documents") }}</a></p>
 {% endblock %}

@@ -11,6 +11,15 @@
   <p role="status" aria-live="polite">{% if result.total %}{{ ngettext("Found %(num)d document.", "Found %(num)d documents.", result.total) }}{% else %}{{ _("No documents found.") }}{% endif %}</p>
   {% if result.notice %}<p class="warn" role="note">{{ _(result.notice) }}</p>{% endif %}
   {% if result.by_date_fallback %}<p class="warn" role="note">{{ _("The query is very general: the results are sorted by date instead of relevance. Add a word to get more relevant results.") }}</p>{% endif %}
+  {% if facet %}
+  <nav class="facet" aria-label="{{ _('Categories in the results') }}">
+    <span class="muted">{{ _("Categories in the results:") }}</span>
+    {% for key, name, count in facet %}
+    <a href="{{ page_url(1, category=[key]) }}"{% if filters.category == [key] %} aria-current="true"{% endif %}>{% if name %}{{ name }}{% else %}<em>{{ _("without a category") }}</em>{% endif %} ({{ count }})</a>{% if not loop.last %} · {% endif %}
+    {% endfor %}
+    {% if filters.category %} · <a href="{{ page_url(1, category=[]) }}">{{ _("all categories") }}</a>{% endif %}
+  </nav>
+  {% endif %}
   {% if result.hits %}
   <ol class="results" start="{{ (result.page - 1) * result.size + 1 }}">
     {% for hit in result.hits %}{% include "search/_hit.html" %}{% endfor %}

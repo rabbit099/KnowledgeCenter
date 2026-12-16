@@ -1,6 +1,6 @@
 # Przewodnik użytkownika — wgrywanie i wyszukiwanie
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
 
 Jak wgrywać dokumenty, jak je znajdować, co wyszukiwanie potrafi, a czego nie, kto widzi co i co uruchamia administrator. Szczegóły techniczne (indeksy, ranking, pomiary): [search.md](search.md).
 
@@ -19,6 +19,16 @@ Jak wgrywać dokumenty, jak je znajdować, co wyszukiwanie potrafi, a czego nie,
 7. Skany: strony z tekstem są wyszukiwalne zaraz po przetworzeniu; zeskanowane strony czekają na OCR, co widać obok „wymaga OCR”: „OCR w kolejce” (dokumenty z mniejszą liczbą stron idą pierwsze), „OCR w toku”, potem „gotowe” z „tekst z OCR”. Dokument z więcej niż 30 zeskanowanymi stronami czeka jako „OCR wstrzymany (duży dokument)”: kliknij „Uruchom OCR”, kiedy Ci pasuje. „Anuluj OCR” go zatrzymuje; „OCR nieudany” pokazuje przyczynę i „Uruchom OCR ponownie”. „OCR pominięty (za dużo stron)” (ponad 200 zeskanowanych stron) nie ma przycisku: poproś administratora. „OCR nieuruchomiony” oznacza skany wgrane przed wersją 0.5.0, których administrator jeszcze nie uruchomił. Numery odczytane ze skanu sprawdzaj w oryginale.
 
 Wgrywanie działa także z wyłączonym JavaScriptem (bez przeciągania i bez sprawdzania przed wysłaniem).
+
+**Nowa wersja** („Wgraj nową wersję” na stronie dokumentu; właściciel albo administrator): wybierz plik i opcjonalnie wpisz, co się zmieniło (notatkę widzą tylko osoby z dostępem do historii wersji). Dokument zachowuje tytuł, adres i stan. Jeśli jest opublikowany, czytelnicy widzą i znajdują opublikowaną wersję, dopóki nie opublikujesz nowej: strona pokazuje „Nowsza wersja (N) czeka na publikację”, a „Moje dokumenty” – „nowsza wersja czeka na publikację”. Dokument zarchiwizowany nie dostaje nowych wersji (najpierw go przywróć); plik identyczny z wersją tego samego dokumentu jest odrzucany; plik identyczny z innym dokumentem czeka na „Wgraj mimo to” / „Pomiń”.
+
+**Wersje** (tabela „Wersje”, dla właściciela i administratorów): każda wersja z numerem, datą, osobą, która ją wgrała, plikiem, przetwarzaniem i notatką; „Pobierz” pobiera tę wersję; „Opublikuj tę wersję” sprawia, że czytelnicy widzą właśnie ją. Żeby wrócić do starszej wersji, opublikuj ją ponownie: nic nie jest kopiowane, numery zostają. Wyszukiwanie pokazuje opublikowaną wersję w ciągu kilku sekund (zwykle poniżej sekundy). W tym krótkim czasie przywróconej starszej wersji może brakować w wynikach wyszukiwania; strona dokumentu i pobieranie działają od razu.
+
+**Tytuł i opis** („Edytuj tytuł i opis”): te same osoby co przy nowych wersjach. Opis jest widoczny na stronie dokumentu; wyszukiwanie go nie przeszukuje. Nowy tytuł wyszukiwanie znajduje kilka sekund później.
+
+**Kategorie** (w tym samym formularzu, „Edytuj tytuł, opis i kategorie”; te same osoby): zaznacz dowolnie wiele kategorii z listy prowadzonej przez administratorów. Każdy, kto widzi dokument, widzi jego kategorie: na stronie dokumentu i jako etykiety w wynikach wyszukiwania. Zmiana działa w wyszukiwaniu od razu (bez ponownego indeksowania).
+
+**Podgląd plików PDF**: na stronie dokumentu PDF przycisk „Podgląd” pokazuje jego strony jako obrazy w przeglądarce (pierwsze 30 stron; dłuższy plik to zaznacza, a resztę zawiera pobranie). Zaraz po wgraniu strona przez kilka sekund mówi „Podgląd jest przygotowywany”. „Podgląd niedostępny” oznacza plik chroniony hasłem, uszkodzony albo zbyt wymagający; pobierz go zamiast tego. Inne formaty (Word, e-mail, tekst) nie mają podglądu. Kto może pobrać wersję, może ją podejrzeć; otwarcie podglądu trafia do dziennika audytu tak jak pobranie.
 
 ### Wyszukiwanie
 
@@ -59,13 +69,14 @@ Wyniki są grupowane po dokumencie, od najlepszego (trafienie w tytule albo tema
 - typ, nazwę pliku, datę (mail: data wysłania, pozostałe: data wgrania) oraz, dla użytkowników pracujących z cudzymi dokumentami, autora;
 - gdzie jest najlepsze trafienie („strona 7”, „załącznik: umowa.pdf › strona 2”) i fragment z podświetlonymi słowami; „Dopasowanie w tytule, nazwie pliku albo nagłówkach maila”, gdy pasowały tylko one;
 - „tekst z OCR”, gdy trafienie jest w tekście odczytanym ze skanu: słowa, a zwłaszcza numery, mogą tam zawierać błędy rozpoznania, więc sprawdzaj je w oryginale (przy tych samych słowach dokument z prawdziwym tekstem jest wyżej niż skan);
-- „szkic” albo „zarchiwizowany”, gdy dokument nie jest opublikowany.
+- „szkic” albo „zarchiwizowany”, gdy dokument nie jest opublikowany;
+- kategorie dokumentu jako etykiety.
 
 Strona podaje, ile dokumentów znaleziono; 20 na stronę, linki do stron na dole, najwyżej 50 stron (aby zobaczyć dalej, doprecyzuj zapytanie).
 
 ### Filtry i sortowanie
 
-Pod „Filtry i sortowanie”: typ pliku (PDF, Word, e-mail, tekst), język tekstu, data od/do, „Pokaż zarchiwizowane” (tylko dla osób, które mogą widzieć zarchiwizowane), sortowanie według trafności albo daty (od najnowszych). Filtr autora widzą tylko użytkownicy pracujący z cudzymi dokumentami (Admin i role publikujące albo edytujące cudze dokumenty). Każdy filtr jest częścią adresu strony, więc wyszukiwanie można zapisać w zakładkach albo wysłać koledze (który zobaczy tylko to, do czego ma prawo).
+Pod „Filtry i sortowanie”: typ pliku (PDF, Word, e-mail, tekst), język tekstu, data od/do, „Pokaż zarchiwizowane” (tylko dla osób, które mogą widzieć zarchiwizowane), sortowanie według trafności albo daty (od najnowszych). Filtr autora widzą tylko użytkownicy pracujący z cudzymi dokumentami (Admin i role publikujące albo edytujące cudze dokumenty). Kategoria („Kategoria (dowolna z wybranych)”): dokumenty z dowolną z zaznaczonych kategorii; „bez kategorii” znajduje dokumenty bez kategorii i działa tylko wtedy, gdy nie zaznaczono żadnej kategorii. Nad wynikami „Kategorie w wynikach” liczy znalezione dokumenty w każdej kategorii, ze wszystkich stron wyników (tylko dokumenty, które możesz widzieć); kliknięcie zawęża wyniki do tej kategorii, „wszystkie kategorie” usuwa filtr. Każdy filtr jest częścią adresu strony, więc wyszukiwanie można zapisać w zakładkach albo wysłać koledze (który zobaczy tylko to, do czego ma prawo).
 
 ### Czego wyszukiwanie nie potrafi
 
@@ -85,6 +96,8 @@ Pod „Filtry i sortowanie”: typ pliku (PDF, Word, e-mail, tekst), język teks
 | Zarchiwizowany | jego autor i posiadacze `documents.edit_any` (Admin), tylko z „Pokaż zarchiwizowane”; nigdy Czytelnicy |
 
 Wyszukiwanie stosuje te same zasady co strony dokumentów: dokument, którego nie możesz otworzyć, nigdy nie pojawia się w wynikach, także w ich liczbie.
+
+Czytelnicy widzą tylko opublikowaną wersję dokumentu, z jej numerem i datą publikacji („Wersja 2 (opublikowana …)”); historia, inne wersje i ich notatki są tylko dla właściciela i osób z `documents.read_drafts`.
 
 ### Prywatność wyszukiwań
 
@@ -126,6 +139,9 @@ OCR działa w usłudze `ocr-worker`, jeden dokument naraz, najkrótszy najpierw;
 ### Użytkownicy i dostęp
 
 - Kto widzi autorów: posiadacze `documents.read_drafts`, `documents.publish_any` albo `documents.edit_any` (ADR-030). Edytor ról przy dwóch ostatnich wymaga też `documents.read_drafts`.
+- Duplikaty: „Administracja → Duplikaty” (`documents.edit_any`, domyślnie Admin) pokazuje grupy dokumentów, których najnowsze wersje mają identyczną zawartość, tylko spośród dokumentów, które widzisz (zarchiwizowane po zaznaczeniu „Pokaż także zarchiwizowane”). Wybierz dokument, który zostaje (proponowany: najstarszy opublikowany), i naciśnij „Zostaw zaznaczony, pozostałe zarchiwizuj”: pozostałe zostaną zarchiwizowane, od razu znikną z wyszukiwania czytelników i można je przywrócić przyciskiem „Przywróć” na ich stronie. Jeśli ktoś w międzyczasie zmienił grupę, strona poprosi o ponowne sprawdzenie.
+- Trwałe usuwanie (`documents.delete`, domyślnie tylko Admin): „Usuń trwale…” na stronie dokumentu usuwa cały dokument, „Usuń…” w historii wersji jedną wersję. Wybierz powód („Duplikat” albo „Usunięcie danych”, np. żądanie RODO) i wpisz numer wersji, a dla dokumentu początek jego identyfikatora podany na stronie. Opublikowaną wersję opublikowanego dokumentu można usunąć tylko, wskazując inną wersję do publikacji, albo po cofnięciu publikacji; jedyną wersję tylko razem z dokumentem. Usuniętych danych nie da się przywrócić w aplikacji; zostają w kopiach zapasowych do ich rotacji, a dziennik audytu zachowuje identyfikatory, numery wersji i powód (nigdy tytuł ani nazwę pliku). Jeśli dokument ma tylko zniknąć z wyszukiwania, lepiej go zarchiwizować.
+- Kategorie: „Administracja → Kategorie” (`categories.manage`, domyślnie Admin): dodawanie, zmiana nazwy, usuwanie. Nazwy są unikalne bez względu na wielkość liter i polskie znaki („Umowy” = „umowy”, „Łódź” = „Lodz”), najwyżej 60 znaków. Usunięcie kategorii używanej przez dokumenty wymaga potwierdzenia i zdejmuje ją z tych dokumentów (dokumenty zostają). Zbiorcze przypisanie, np. po imporcie: `baza-wiedzy categories assign` ([deployment-operations.md](deployment-operations.md#przetwarzanie-dokumentów-przewodnik-operatora)).
 - Konta: `baza-wiedzy users list` i `baza-wiedzy users set-password <login>` (tylko konta lokalne); zobacz [auth-and-permissions.md](auth-and-permissions.md#lokalny-administrator-awaryjny).
 
 ### Kontrola prywatności

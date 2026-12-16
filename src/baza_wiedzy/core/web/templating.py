@@ -32,9 +32,16 @@ def _request_context(request: Request) -> dict[str, Any]:
         for item in (registry.menu("main") if registry is not None and user is not None else ())
         if item.permission is None or has_perm(item.permission)
     ]
+    # "Administracja" is shown to whoever may open any page of the admin panel, whichever
+    # module provides it (the core never lists module permissions).
+    admin_link = any(
+        item.permission is None or has_perm(item.permission)
+        for item in (registry.menu("admin") if registry is not None and user is not None else ())
+    )
     return {
         "current_user": user,
         "has_perm": has_perm,
+        "admin_link": admin_link,
         "csrf_token": getattr(request.state, "csrf_token", ""),
         "main_nav": main_nav,
     }

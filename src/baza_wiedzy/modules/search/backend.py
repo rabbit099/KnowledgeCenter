@@ -41,6 +41,10 @@ class SearchRequest:
     include_archived: bool = False
     sort: str = "relevance"
     page: int = 1
+    # Phase 5 stage B (ADR-037): any of these categories, or (only when no category is chosen)
+    # documents without a category.
+    categories: tuple[uuid.UUID, ...] = ()
+    uncategorised: bool = False
 
     def filter_names(self) -> list[str]:
         """Names of the filters in use (for the log line: never their values)."""
@@ -50,6 +54,7 @@ class SearchRequest:
             "author": self.owner_id is not None,
             "date": self.since is not None or self.before is not None,
             "archived": self.include_archived,
+            "category": bool(self.categories) or self.uncategorised,
         }
         return [name for name, on in used.items() if on]
 
@@ -70,6 +75,7 @@ class SearchHit:
     chunk_no: int = 1
     language: str | None = None
     ocr_applied: bool = False  # the snippet's part was recognised by OCR
+    categories: tuple[str, ...] = ()  # names, in Polish order
 
 
 @dataclass(frozen=True)
@@ -81,6 +87,9 @@ class SearchPage:
     size: int
     by_date_fallback: bool = False  # ranking took too long: results by date
     notice: str | None = None  # English gettext id of a hint (e.g. only very common words)
+    # Facet (ADR-037): category id (str) or "none" -> number of documents among ALL results of
+    # this search (every page; the same visibility, query, exclusions and filters).
+    facets: dict[str, int] = field(default_factory=dict)
 
 
 class SearchBackend(Protocol):

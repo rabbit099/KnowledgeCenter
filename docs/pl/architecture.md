@@ -1,6 +1,6 @@
 # Architektura
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
 
 ## Przegląd
 
@@ -91,6 +91,7 @@ Active Directory przez LDAPS (konto serwisowe znajduje użytkownika, potem bind 
 
 ```
 /data/storage/originals/<aa>/<bb>/<klucz>  plik oryginalny (niezmienny, tylko do odczytu, klucz = losowy UUID)
+/data/storage/derived/<aa>/<bb>/<klucz>/   podgląd stron wersji PDF (page-NNNN.webp, ADR-039)
 /data/storage/.incoming/<uuid>.part        wgrywanie w toku (ten sam wolumen, potem atomowa zmiana nazwy)
 /data/storage/.batches/<id>.json, <id>/    wynik wgrywania wielu plików, możliwe duplikaty
                                            czekające na decyzję (UPLOAD_BATCH_HOURS, ADR-032)

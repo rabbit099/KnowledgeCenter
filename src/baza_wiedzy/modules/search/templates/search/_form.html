@@ -5,7 +5,7 @@
     <button type="submit">{{ _("Search") }}</button>
   </div>
   <p id="search-help" class="muted">{{ _('Several words: documents with all of them. "Quotation marks": exact phrase. A minus before a word (-draft): without it. or between words: either of them. Numbers and codes can be typed with or without separators.') }}</p>
-  <details class="search-filters"{% if filters.kind or filters.lang or filters.author or filters["from"] or filters.to or filters.archived %} open{% endif %}>
+  <details class="search-filters"{% if filters.kind or filters.lang or filters.author or filters["from"] or filters.to or filters.archived or filters.category %} open{% endif %}>
     <summary>{{ _("Filters and sorting") }}</summary>
     <fieldset>
       <legend>{{ _("File type") }}</legend>
@@ -14,6 +14,16 @@
       <label class="check"><input type="checkbox" name="kind" value="{{ k }}"{% if k in filters.kind %} checked{% endif %}> {{ kind_labels[k] }}</label>
       {% endfor %}
     </fieldset>
+    {% if categories %}
+    <fieldset class="category-filter">
+      <legend>{{ _("Category (any of the chosen ones)") }}</legend>
+      {% for c in categories %}
+      <label class="check"><input type="checkbox" name="category" value="{{ c.id }}"{% if c.id|string in filters.category %} checked{% endif %}> {{ c.name }}</label>
+      {% endfor %}
+      <label class="check"><input type="checkbox" name="category" value="{{ no_category }}"{% if no_category in filters.category %} checked{% endif %}> <em>{{ _("without a category") }}</em></label>
+      <p class="muted">{{ _('"Without a category" is used only when no category is chosen.') }}</p>
+    </fieldset>
+    {% endif %}
     <div class="filter-row">
       <label>{{ _("Language of the text") }}
         <select name="lang">

@@ -18,7 +18,7 @@
     {% endif %}
     {% if current_user %}
     <nav class="usermenu">
-      {% if has_perm("users.manage") or has_perm("roles.manage") or has_perm("audit.view") or has_perm("system.view") %}
+      {% if admin_link %}
       <a href="/admin">{{ _("Administration") }}</a>
       {% endif %}
       <span class="username">{{ current_user.display_name }}</span>

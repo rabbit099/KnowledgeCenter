@@ -6,8 +6,19 @@ columns that search filters and shows. Search joins its index to this subquery, 
 the choice of version and the filters stay in SQL and in this module. Processing that failed
 takes the version out of search (decision of Phase 3, backlog): its text may be missing or old.
 
+Categories (Phase 5 stage B, ADR-037) are a filter of the scope (EXISTS on the assignments,
+any of the chosen categories, or none at all); they are not copied into the search index, so
+assigning or renaming a category needs no reindex.
+
 `index_metadata` gives search the fields it copies into its own index (title, file name,
 e-mail headers) when a version is (re)indexed.
+
+Indexable versions (Phase 5, ADR-036): search keeps index rows only for the latest and the
+published version of each document (the only ones a search can ever look at: drafts search the
+latest, published and archived documents the published one). Older versions keep their
+extracted text in ingestion, so publishing one again indexes it without a new extraction.
+`indexable_version_ids` is the same rule as an SQL subquery, so a clean-up statement decides on
+the state at the moment it runs (no race with a version published or uploaded meanwhile).
 """
 
 from __future__ import annotations
@@ -17,7 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, Subquery, and_, case, func, select
+from sqlalchemy import ColumnElement, Select, Subquery, and_, case, exists, func, select, union
 from sqlalchemy.orm import Session
 
 from baza_wiedzy.core.db.models import User
@@ -27,6 +38,7 @@ from baza_wiedzy.modules.documents.models import (
     STATUS_ARCHIVED,
     STATUS_DRAFT,
     Document,
+    DocumentCategory,
     EmailMetadata,
     Version,
 )
@@ -47,6 +59,10 @@ class ScopeFilters:
     since: datetime | None = None  # document date >= since (UTC)
     before: datetime | None = None  # document date < before (UTC)
     include_archived: bool = False
+    # Phase 5 stage B (ADR-037): documents with ANY of these categories (OR); `uncategorised`:
+    # documents without a category (the caller never combines the two).
+    categories: tuple[uuid.UUID, ...] = ()
+    uncategorised: bool = False
 
 
 def current_version_column() -> ColumnElement[Any]:
@@ -92,6 +108,15 @@ def search_scope(user: CurrentUser, filters: ScopeFilters) -> Subquery:
         query = query.where(doc_date >= filters.since)
     if filters.before is not None:
         query = query.where(doc_date < filters.before)
+    if filters.categories:
+        query = query.where(
+            exists().where(
+                DocumentCategory.document_id == Document.id,
+                DocumentCategory.category_id.in_(filters.categories),
+            )
+        )
+    elif filters.uncategorised:
+        query = query.where(~exists().where(DocumentCategory.document_id == Document.id))
     return query.subquery("scope")
 
 
@@ -104,6 +129,7 @@ class IndexMetadata:
     subject: str | None
     sender: str | None
     recipients: str | None
+    indexable: bool = True  # the latest or the published version of its document
 
 
 def index_metadata(db: Session, version_id: uuid.UUID) -> IndexMetadata | None:
@@ -117,6 +143,7 @@ def index_metadata(db: Session, version_id: uuid.UUID) -> IndexMetadata | None:
         return None
     document, version, email = row
     recipients = ", ".join(v for v in (email.to_addrs, email.cc_addrs) if v) if email else None
+    indexable = version.id in (document.latest_version_id, document.published_version_id)
     return IndexMetadata(
         document_id=document.id,
         title=document.title,
@@ -125,7 +152,38 @@ def index_metadata(db: Session, version_id: uuid.UUID) -> IndexMetadata | None:
         subject=email.subject if email else None,
         sender=email.from_addr if email else None,
         recipients=recipients or None,
+        indexable=indexable,
     )
+
+
+def indexable_version_ids() -> Select[Any]:
+    """SQL: ids of the versions search keeps in its index (latest and published ones)."""
+    latest = select(Document.latest_version_id.label("version_id")).where(
+        Document.latest_version_id.is_not(None)
+    )
+    published = select(Document.published_version_id.label("version_id")).where(
+        Document.published_version_id.is_not(None)
+    )
+    return select(union(latest, published).subquery().c.version_id)
+
+
+def indexable_versions(db: Session) -> dict[uuid.UUID, datetime | None]:
+    """Indexable version -> time of the last metadata change of its document (None: never
+    edited). For search-check and the worker start (rows with an old title)."""
+    rows = db.execute(
+        select(Version.id, Document.metadata_changed_at)
+        .join(Document, Document.id == Version.document_id)
+        .where(Version.id.in_(indexable_version_ids()))
+    )
+    return {row[0]: row[1] for row in rows}
+
+
+def indexable_versions_of(db: Session, document_id: uuid.UUID) -> list[uuid.UUID]:
+    document = db.get(Document, document_id)
+    if document is None:
+        return []
+    ids = [document.latest_version_id, document.published_version_id]
+    return list(dict.fromkeys(v for v in ids if v is not None))
 
 
 def visible_owners(db: Session, user: CurrentUser) -> list[tuple[uuid.UUID, str]]:

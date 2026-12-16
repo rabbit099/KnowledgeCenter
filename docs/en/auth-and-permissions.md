@@ -1,6 +1,6 @@
 # Authentication, permissions and audit
 
-> Applies to: v0.5.1 · Last reviewed: 2026-12-07
+> Applies to: v0.6.0 · Last reviewed: 2026-12-16
 
 ## Authentication
 
@@ -100,13 +100,13 @@ Permissions are fixed codes defined in the application. Roles are sets of permis
 | Code | Allows |
 |---|---|
 | `documents.read` | Search, view and download published documents |
-| `documents.upload` | Upload documents and new versions (they start as drafts) |
+| `documents.upload` | Upload documents (they start as drafts); new versions, title, description and categories of own documents |
 | `documents.publish` | Publish and unpublish own documents |
 | `documents.publish_any` | Publish and unpublish documents uploaded by others |
 | `documents.read_drafts` | See and find all drafts |
-| `documents.edit_any` | Edit metadata, archive and restore documents of others |
-| `documents.delete` | Hard-delete documents (GDPR/RODO erasure) |
-| `categories.manage` | Create, rename, delete categories |
+| `documents.edit_any` | New versions, title, description, categories, archive and restore documents of others |
+| `documents.delete` | Delete versions and documents permanently (duplicates, GDPR/RODO erasure); requires `documents.read_drafts` |
+| `categories.manage` | Create, rename, delete categories ("Administracja → Kategorie"; assigning them to documents is editing a document, see below) |
 | `users.manage` | Manage users, assign roles, revoke sessions |
 | `roles.manage` | Create and edit roles, map AD groups to roles |
 | `audit.view` | View the audit log |
@@ -115,7 +115,7 @@ Permissions are fixed codes defined in the application. Roles are sets of permis
 
 The catalog is assembled from the manifests of the enabled modules: the core provides `users.manage`, `roles.manage`, `audit.view`, `settings.manage` and `system.view`; the `documents` module provides `documents.*` and `categories.manage`. Permissions of a disabled module are absent from the catalog and ignored in roles (stored role assignments are kept, not deleted). Codes stay fixed in code: a module adds codes in its manifest, admins never invent them.
 
-**Required permissions** (ADR-025): a manifest may declare that a code needs another one in the same role. `documents.publish_any` and `documents.edit_any` require `documents.read_drafts` (publishing or archiving other people's drafts is impossible without seeing them, and neither code shows drafts by itself). The role editor shows "wymaga: …" next to such a code and refuses to save a role that lacks a requirement ("Uprawnienie X wymaga też Y."). Roles saved before the rule existed are not changed automatically: the role list marks them "niespójna" and the role page names the missing codes; until fixed, their holders simply do not see other people's drafts. The default roles satisfy every requirement (test).
+**Required permissions** (ADR-025): a manifest may declare that a code needs another one in the same role. `documents.publish_any`, `documents.edit_any` and `documents.delete` require `documents.read_drafts` (publishing or archiving other people's drafts is impossible without seeing them, and neither code shows drafts by itself). The role editor shows "wymaga: …" next to such a code and refuses to save a role that lacks a requirement ("Uprawnienie X wymaga też Y."). Roles saved before the rule existed are not changed automatically: the role list marks them "niespójna" and the role page names the missing codes; until fixed, their holders simply do not see other people's drafts. The default roles satisfy every requirement (test).
 
 ### Default roles
 
@@ -186,7 +186,51 @@ Buttons on the document page (ordinary forms with the CSRF field; they work with
 
 Allowed but not permitted: 403 with a message. If the status changed after the page was shown (someone else acted), the action is refused with 409 "Stan dokumentu zmienił się w międzyczasie". Publication does not depend on processing: the page warns when the content cannot be found by search, or only partly (processing waiting, failed or "wymaga OCR"). Publishing sets the published version (the current one), the time and the person; unpublishing and restoring clear them; archiving keeps the published version. Default roles: a Publisher publishes, unpublishes, archives and restores own documents; Admin all documents; a Reader none.
 
-**Download** ("Pobierz oryginał", `/documents/<id>/download`): everyone who can see the document; the published version of published and archived documents, the latest of drafts. The response is always `application/octet-stream` with `Content-Disposition: attachment` (the browser saves the file and never shows it inside the application), `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` and `Cache-Control: private, no-store`; no partial downloads (Range). The file name is the sanitised name from the upload (with the extension of the detected type if it was different), sent as an ASCII fallback (`Łódź` → `Lodz`) and as the exact UTF-8 name. Preview in the browser: Phase 5.
+**Download** ("Pobierz oryginał", `/documents/<id>/download`): everyone who can see the document; the published version of published and archived documents, the latest of drafts. The response is always `application/octet-stream` with `Content-Disposition: attachment` (the browser saves the file and never shows it inside the application), `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` and `Cache-Control: private, no-store`; no partial downloads (Range). The file name is the sanitised name from the upload (with the extension of the detected type if it was different), sent as an ASCII fallback (`Łódź` → `Lodz`) and as the exact UTF-8 name. **Preview** ("Podgląd", `/documents/<id>/versions/<vid>/preview`, PDF only, ADR-039): the same rule as the download — everyone who can see the document gets the current version, the other versions only people who see the version history; everyone else 404. The page images (`…/preview/<n>`) are WebP with `Cache-Control: private, no-store`, `nosniff` and `CSP sandbox`. Opening the preview is audited once (`document.preview`); the pages are not.
+
+**Versions, title and description** (Phase 5, ADR-036):
+
+| Action | Own document | Other people's document |
+|---|---|---|
+| Wgraj nową wersję, Edytuj tytuł, opis i kategorie | `documents.upload` | `documents.edit_any` |
+| Opublikuj tę wersję (also restoring an older version) | `documents.publish` | `documents.publish_any` |
+| Version history, download of any version | the owner | `documents.read_drafts` |
+
+Everyone else sees only the published version (number and publication date); another version's download or extracted text answers 404 for them.
+
+**Hard deletion and duplicates** (Phase 5 stage C, ADR-038):
+
+| Action | Reader | Publisher | Admin | Needed code |
+|---|---|---|---|---|
+| "Usuń trwale…" (whole document), "Usuń…" (one version) | no (403) | no (403), not even own documents | yes | `documents.delete`, document visible |
+| … of the published version of a published document | — | — | with "Opublikuj w jej miejsce" or after unpublishing | in addition the right to publish that document |
+| "Administracja → Duplikaty", "Zostaw zaznaczony, pozostałe zarchiwizuj" | no (403) | no (403) | yes | `documents.edit_any`; only documents the viewer can see |
+| Link "Usuń trwale…" in the duplicate report | — | — | yes | `documents.delete` |
+
+A document the deleter cannot see answers exactly like a deleted one ("Dokument nie istnieje (mógł zostać już usunięty)"), so the pages reveal nothing. The duplicate report never lists documents outside the viewer's visibility (a group whose other members are invisible is not shown).
+
+Categories (ADR-037): everyone who sees a document sees its categories. The admin page "Kategorie" needs `categories.manage` only (a role with just that code sees "Administracja" with that one page); it does not allow assigning categories to documents. The search facet counts only documents the user can find, so it never reveals other people's drafts.
+
+**Summary: default roles × actions** (0.6.0, after Phase 5 stages A–D; the codes decide, so a custom role behaves by its codes; "no" means 403, or 404 where the document or version is not visible):
+
+| Action | Reader | Publisher, own document | Publisher, other people's | Admin | Code |
+|---|---|---|---|---|---|
+| Search, open, download, preview a published document (published version) | yes | yes | yes | yes | `documents.read` |
+| See and find drafts of others | no (404) | — | no (404) | yes | `documents.read_drafts` |
+| See archived documents | no (404) | yes | no (404) | yes | owner or `documents.edit_any` |
+| Upload a document | no | yes | — | yes | `documents.upload` |
+| New version; title, description, categories | no | yes | no | yes | `documents.upload` / `documents.edit_any` |
+| Publish, unpublish, publish a chosen version | no | yes | no | yes | `documents.publish` / `documents.publish_any` |
+| Archive, restore | no | yes | no | yes | `documents.publish` / `documents.edit_any` |
+| Version history; download and preview of other versions | no | yes | no | yes | owner / `documents.read_drafts` |
+| Process again, start or cancel OCR | no | yes | no | yes | `documents.upload` / `documents.edit_any` |
+| See the author of other people's documents | no | — | no | yes | `documents.read_drafts`, `publish_any` or `edit_any` |
+| Delete permanently (version, document) | no | no | no | yes | `documents.delete` |
+| Duplicate report, archive the other copies | no | no | no | yes | `documents.edit_any` |
+| Manage categories | no | no | no | yes | `categories.manage` |
+| Users, roles, AD groups, audit log, system | no | no | no | yes | `users.manage`, `roles.manage`, `audit.view`, `system.view` |
+
+Covered by `tests/integration/test_permission_matrix.py` and the stage tests (`test_versions.py`, `test_categories.py`, `test_deletion.py`, `test_previews.py`).
 
 ## Audit log
 
@@ -201,10 +245,11 @@ Actions recorded since Phase 1:
 | Roles | `role.create`, `role.update` (`before`/`after`), `role.permissions_change` (`before`, `after`, `added`, `removed`), `role.delete` (`affected_users`) |
 | AD mapping | `ad_map.create` (`verification`), `ad_map.delete` |
 | Audit | `audit.export` (`filters`, `rows`, `truncated`) |
-| Documents | `document.upload` (`version_id`, `sha256`, `size_bytes`, `kind`; no file name, no content), `document.reprocess` (`version_id`, `sha256`; actor `cli` from the command line), `document.ocr_request` (`version_id`, `pages`, `source`: `button`, `cli`, `cli_override` for `--ignore-page-limit`, or `relevance` from `make relevance OCR=1` on a development stack; the automatic start is not audited), `document.ocr_cancel` (`version_id`, `pages`), `document.publish`, `document.unpublish`, `document.archive`, `document.restore` (`version_id`, `from`, `to`), `document.download` (`version_id`; only completed checks, a refused download is not recorded) |
+| Documents | `document.upload` (`version_id`, `sha256`, `size_bytes`, `kind`, for a new version also `version_no`; no file name, no note, no content), `document.reprocess` (`version_id`, `sha256`; actor `cli` from the command line), `document.ocr_request` (`version_id`, `pages`, `source`: `button`, `cli`, `cli_override` for `--ignore-page-limit`, or `relevance` from `make relevance OCR=1` on a development stack; the automatic start is not audited), `document.ocr_cancel` (`version_id`, `pages`), `document.publish`, `document.publish_version` (`version_id`, `previous_version_id`), `document.unpublish`, `document.archive`, `document.restore` (`version_id`, `from`, `to`), `document.metadata_change` (`fields`: `title`, `description`; never the values), `document.download` (`version_id`, `version_no`; only completed checks, a refused download is not recorded), `document.preview` (`version_id`, `version_no`; once per opening of the preview, not per page), `document.version_delete` (`version_id`, `version_no`, `reason`: `duplicate` or `erasure`, `files`, `latest_version_id`, `published_version_id`), `document.delete` (`version_ids`, `version_nos`, `status`, `reason`, `files`); deletions never record a title, file name or note, and the entries stay after the document is gone |
+| Categories | `category.create` (`name`), `category.rename` (`before`, `after`), `category.delete` (`name`, `assignments`); `document.categories_change` (`added`, `removed`: category IDs; `source`: `page` or `cli`, actor `cli` from the command line), no category names and no titles |
 | Command line | `cli.create_admin`, `cli.reset_password`, `cli.unlock_login` (actor `cli`) |
 
-Password resets from the command line: `user.password_reset_cli` (`username`, `revoked_sessions`). Searches are not audited and search phrases are never stored (ADR-025). Further document actions (`delete`, version changes) are added with Phase 5.
+Password resets from the command line: `user.password_reset_cli` (`username`, `revoked_sessions`). Searches are not audited and search phrases are never stored (ADR-025). Archiving from the duplicate report is recorded as `document.archive`, like the button on the document page.
 
 **Viewer** `/admin/audit` (permission `audit.view`, menu "Dziennik audytu"): newest first, 50 per page, filters by date range (local days, Europe/Warsaw), actor (contains), action (exact name, or a prefix ending with a dot such as `role.`), object (type or id, contains). `details` is shown as escaped key–value pairs (nested keys as `before.name`, lists comma-separated), never as raw JSON.
 
@@ -224,6 +269,8 @@ Personal data processed by Phase 1 (no document content yet):
 | CSV exports | as `audit_log` | investigations | outside the application: the person who exported is responsible |
 
 Who has access: holders of `audit.view` (viewer and export, both audited) and `users.manage` (user list); people with shell access to the server (database, logs, backups). Passwords are never stored for AD users; the break-glass password is stored only as an Argon2id hash.
+
+A hard deletion (ADR-038) removes the document data from the database and the disk at once, but not from backups (they keep it until rotated, see [deployment-operations.md](deployment-operations.md#backup)) and not from the audit log (identifiers, version numbers and the reason only).
 
 Retention proposal to confirm with the legal department / data protection officer (IOD): **audit log 24 months**, then deleted by a maintenance command (Phase 6, together with backups; the command will disable the append-only trigger only for that deletion and record it). Sessions and Redis counters already expire as described. The legal basis and the information clause for employees are for the IOD to decide.
 

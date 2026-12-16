@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
@@ -24,7 +24,7 @@ from sqlalchemy import select
 from baza_wiedzy.core.config import Settings
 from baza_wiedzy.core.db.models import AdGroupRoleMap, Role
 from baza_wiedzy.main import create_app
-from baza_wiedzy.modules.documents.models import Document, Version
+from baza_wiedzy.modules.documents.models import Category, Document, Version
 from baza_wiedzy.modules.ingestion import routes as ingestion_routes
 from baza_wiedzy.modules.ingestion import tasks
 from route_helpers import protected_endpoints
@@ -118,10 +118,12 @@ class Case:
 
 
 @pytest.fixture
-def app(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
+def app(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[FastAPI]:
     monkeypatch.setattr(tasks, "enqueue", lambda *a, **k: None)
     monkeypatch.setattr(ingestion_routes, "enqueue_ocr", lambda *a, **k: None)
-    return create_app(settings.model_copy(update={"db_pool_size": 3}), setup_logging=False)
+    app = create_app(settings.model_copy(update={"db_pool_size": 3}), setup_logging=False)
+    yield app
+    app.state.engine.dispose()  # one app per test: free its connections at once
 
 
 @pytest.fixture
@@ -140,6 +142,11 @@ def cases(app: FastAPI) -> dict[str, Callable[[], Case]]:
         db.add(mapping)
         db.flush()
         role_id, doomed_id, mapping_id = role.id, doomed.id, mapping.id
+        kept = Category(name=f"Kategoria {tag}", name_key=f"kategoria {tag}")
+        gone = Category(name=f"Do usunięcia {tag}", name_key=f"do usuniecia {tag}")
+        db.add_all([kept, gone])
+        db.flush()
+        category_id, doomed_category_id = kept.id, gone.id
     up = login(app, publisher)
     text = f"tekst testowy {tag}".encode()  # unique: earlier cases publish their documents
     response = up.post(
@@ -180,6 +187,48 @@ def cases(app: FastAPI) -> dict[str, Callable[[], Case]]:
             version.processing_status, version.ocr_status, version.ocr_pages = "needs_ocr", state, 2
             ocr_docs[state] = version.id
         ocr_docs[f"{state}-doc"] = ocr_doc
+
+    # Stage C (ADR-038): a document with two versions, one to delete as a whole, and a pair
+    # of duplicates (the second is held at upload and kept with "Wgraj mimo to").
+    def new_doc(name: str, data: bytes) -> uuid.UUID:
+        sent = up.post(
+            "/documents/upload",
+            files={"file": (name, data, "text/plain")},
+            headers={"HX-Request": "true", "X-CSRF-Token": csrf(up, "/documents/upload")},
+            follow_redirects=False,
+        )
+        target = sent.headers["hx-redirect"]
+        if "batch=" in target:
+            held = target.split("batch=")[1]
+            up.post(
+                f"/documents/upload/batches/{held}/0",
+                data={"decision": "keep", "csrf_token": csrf(up, "/documents")},
+            )
+            with app.state.session_factory() as db:
+                found: uuid.UUID | None = db.scalar(
+                    select(Version.document_id)
+                    .where(Version.original_filename == name)
+                    .order_by(Version.uploaded_at.desc())
+                    .limit(1)
+                )
+            assert found is not None
+            return found
+        return uuid.UUID(target.split("/")[2].split("?")[0])
+
+    two_versions = new_doc(f"dwie-{tag}.txt", f"wersja 1 {tag}".encode())
+    up.post(
+        f"/documents/{two_versions}/versions",
+        data={"csrf_token": csrf(up, "/documents"), "note": ""},
+        files={"file": ("w2.txt", f"wersja 2 {tag}".encode(), "text/plain")},
+    )
+    with app.state.session_factory() as db:
+        second_version = db.scalar(
+            select(Document.latest_version_id).where(Document.id == two_versions)
+        )
+    doomed_document = new_doc(f"usun-{tag}.txt", f"do usuniecia {tag}".encode())
+    doomed_short = doomed_document.hex[:8]
+    for name in (f"dup-a-{tag}.txt", f"dup-b-{tag}.txt"):
+        new_doc(name, f"duplikat {tag}".encode())
     app.state.publisher = publisher
     return {
         "/login": lambda: Case(
@@ -219,6 +268,16 @@ def cases(app: FastAPI) -> dict[str, Callable[[], Case]]:
             "/admin/ad-groups", f"/admin/ad-groups/{mapping_id}/delete"
         ),
         "/admin/audit/export": lambda: Case("/admin/audit", "/admin/audit/export"),
+        "/admin/categories": lambda: Case(
+            "/admin/categories", "/admin/categories", {"name": f"Nowa {uuid.uuid4().hex[:8]}"}
+        ),
+        "/admin/categories/{category_id}": lambda: Case(
+            "/admin/categories", f"/admin/categories/{category_id}"
+        ),
+        "/admin/categories/{category_id}/delete": lambda: Case(
+            f"/admin/categories/{doomed_category_id}/delete",
+            f"/admin/categories/{doomed_category_id}/delete",
+        ),
         "/documents/upload": lambda: Case("/documents/upload", "/documents/upload"),
         "/documents/upload/batches/{batch_id}/{row}": lambda: Case(
             f"/documents?batch={batch_id}", f"/documents/upload/batches/{batch_id}/0"
@@ -237,6 +296,23 @@ def cases(app: FastAPI) -> dict[str, Callable[[], Case]]:
         "/documents/{document_id}/lifecycle": lambda: Case(
             f"/documents/{doc_id}", f"/documents/{doc_id}/lifecycle"
         ),
+        "/documents/{document_id}/versions": lambda: Case(
+            f"/documents/{doc_id}", f"/documents/{doc_id}/versions"
+        ),
+        "/documents/{document_id}/metadata": lambda: Case(
+            f"/documents/{doc_id}", f"/documents/{doc_id}/metadata"
+        ),
+        "/documents/{document_id}/versions/{version_id}/delete": lambda: Case(
+            f"/documents/{two_versions}/versions/{second_version}/delete",
+            f"/documents/{two_versions}/versions/{second_version}/delete",
+            {"confirm": "2", "reason": "erasure"},
+        ),
+        "/documents/{document_id}/delete": lambda: Case(
+            f"/documents/{doomed_document}/delete",
+            f"/documents/{doomed_document}/delete",
+            {"confirm": doomed_short, "reason": "duplicate"},
+        ),
+        "/admin/duplicates/archive": lambda: Case("/admin/duplicates", "/admin/duplicates/archive"),
     }
 
 
@@ -259,12 +335,20 @@ ROUTES = [
     "/admin/ad-groups",
     "/admin/ad-groups/{mapping_id}/delete",
     "/admin/audit/export",
+    "/admin/categories",
+    "/admin/categories/{category_id}",
+    "/admin/categories/{category_id}/delete",
     "/documents/upload",
     "/documents/upload/batches/{batch_id}/{row}",
     "/ingestion/versions/{version_id}/reprocess",
     "/ingestion/versions/{version_id}/ocr",
     "/ingestion/versions/{version_id}/ocr/cancel",
     "/documents/{document_id}/lifecycle",
+    "/documents/{document_id}/versions",
+    "/documents/{document_id}/metadata",
+    "/documents/{document_id}/versions/{version_id}/delete",
+    "/documents/{document_id}/delete",
+    "/admin/duplicates/archive",
     "/logout",
 ]
 
@@ -283,6 +367,8 @@ def test_form_submits_with_the_token_it_renders(
         "/ingestion/versions/{version_id}/ocr",
         "/ingestion/versions/{version_id}/ocr/cancel",
         "/documents/{document_id}/lifecycle",
+        "/documents/{document_id}/versions",
+        "/documents/{document_id}/metadata",
     ):
         c = login(app, app.state.publisher)
     else:

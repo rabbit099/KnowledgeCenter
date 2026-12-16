@@ -18,6 +18,14 @@ from sqlalchemy.orm import Session
 from baza_wiedzy.core.db.models import User
 from baza_wiedzy.core.permissions.service import CurrentUser
 from baza_wiedzy.core.web.pagination import Page
+from baza_wiedzy.modules.documents import previews
+from baza_wiedzy.modules.documents.categories import NONE as NO_CATEGORY
+from baza_wiedzy.modules.documents.categories import (
+    all_categories,
+    categories_of,
+    category_links,
+    sorted_categories,
+)
 from baza_wiedzy.modules.documents.filenames import sanitize as sanitize_filename
 from baza_wiedzy.modules.documents.filetypes import UnsupportedFile
 from baza_wiedzy.modules.documents.filetypes import detect as detect_kind
@@ -37,6 +45,7 @@ from baza_wiedzy.modules.documents.models import (
     STATUS_ARCHIVED,
     STATUS_DRAFT,
     STATUS_PUBLISHED,
+    Category,
     Document,
     EmailMetadata,
     Version,
@@ -63,16 +72,21 @@ from baza_wiedzy.modules.documents.processing import (
     retry_later,
     save_email_metadata,
     set_ocr_pages,
+    version_exists,
 )
 from baza_wiedzy.modules.documents.scope import (
     KIND_GROUPS,
     IndexMetadata,
     ScopeFilters,
     index_metadata,
+    indexable_version_ids,
+    indexable_versions,
+    indexable_versions_of,
     search_scope,
     visible_owners,
 )
 from baza_wiedzy.modules.documents.storage import LocalStorage
+from baza_wiedzy.modules.documents.versions import can_edit, version_allowed
 from baza_wiedzy.modules.documents.visibility import visibility_clause
 
 __all__ = [
@@ -81,6 +95,7 @@ __all__ = [
     "FAILED",
     "KIND_GROUPS",
     "NEEDS_OCR",
+    "NO_CATEGORY",
     "OCR_DONE",
     "OCR_FAILED",
     "OCR_NONE",
@@ -93,6 +108,7 @@ __all__ = [
     "STATUS_ARCHIVED",
     "STATUS_DRAFT",
     "STATUS_PUBLISHED",
+    "Category",
     "Claim",
     "Document",
     "EmailMetadata",
@@ -102,10 +118,14 @@ __all__ = [
     "ScopeFilters",
     "UnsupportedFile",
     "Version",
+    "all_categories",
     "apply_subject_title",
+    "can_edit",
     "can_reprocess",
     "can_see_authors",
     "cancel_ocr",
+    "categories_of",
+    "category_links",
     "claim",
     "claim_ocr",
     "detect_kind",
@@ -114,14 +134,19 @@ __all__ = [
     "fail_ocr",
     "finish",
     "finish_ocr",
+    "finish_preview",
     "get_visible_document",
     "get_visible_version",
     "ids_with_status",
     "index_metadata",
+    "indexable_version_ids",
+    "indexable_versions",
+    "indexable_versions_of",
     "list_documents",
     "ocr_candidates",
     "ocr_still_running",
     "original_path",
+    "previews",
     "recover_ocr",
     "recover_stuck",
     "request_ocr",
@@ -131,6 +156,8 @@ __all__ = [
     "save_email_metadata",
     "search_scope",
     "set_ocr_pages",
+    "sorted_categories",
+    "version_exists",
     "versions_of",
     "visibility_clause",
     "visible_duplicates",
@@ -228,24 +255,41 @@ def visible_duplicates(
 def get_visible_version(
     db: Session, user: CurrentUser, version_id: uuid.UUID
 ) -> tuple[Document, Version] | None:
-    """A version together with its document, only if the user may see the document."""
+    """A version together with its document, only if the user may see the document and that
+    version (Phase 5: readers see only the published version, not the history)."""
     row = db.execute(
         select(Document, Version)
         .join(Version, Version.document_id == Document.id)
         .where(Version.id == version_id, visibility_clause(user))
     ).first()
-    return (row[0], row[1]) if row is not None else None
+    if row is None or not version_allowed(user, row[0], row[1]):
+        return None
+    return row[0], row[1]
 
 
 def can_reprocess(user: CurrentUser, document: Document) -> bool:
     """Owner with documents.upload for own documents; documents.edit_any for any document."""
-    if user.can("documents.edit_any"):
-        return True
-    return document.owner_id == user.id and user.can("documents.upload")
+    return can_edit(user, document)
 
 
 def email_metadata_of(db: Session, version_id: uuid.UUID) -> EmailMetadata | None:
     return db.get(EmailMetadata, version_id)
+
+
+def finish_preview(
+    db: Session,
+    storage_dir: str | Path,
+    version_id: uuid.UUID,
+    rendered: Path,
+    *,
+    pages: int,
+    truncated: bool,
+) -> bool:
+    """Install rendered preview pages under the lock of the version (ADR-039); False when the
+    version is gone or no longer pending (the caller removes `rendered`)."""
+    return previews.finish(
+        db, LocalStorage(storage_dir), version_id, rendered, pages=pages, truncated=truncated
+    )
 
 
 def original_path(storage_dir: str | Path, storage_key: str) -> Path:

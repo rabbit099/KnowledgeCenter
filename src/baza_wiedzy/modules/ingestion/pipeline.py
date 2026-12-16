@@ -69,6 +69,16 @@ class _Superseded(Exception):
     """The version was reprocessed or recovered meanwhile; this attempt's result is dropped."""
 
 
+def _deleted(rt: Runtime, version_id: uuid.UUID) -> bool:
+    """The version was hard-deleted while this attempt ran (ADR-038): its file may be gone
+    and every result would be dropped; the attempt ends quietly."""
+    try:
+        with rt.session_factory() as db:
+            return not documents.version_exists(db, version_id)
+    except Exception:  # database away: treat as not deleted, the usual handling follows
+        return False
+
+
 class Outcome(enum.StrEnum):
     SKIPPED = "skipped"
     DONE = "done"
@@ -335,6 +345,36 @@ def process(rt: Runtime, version_id: uuid.UUID) -> Outcome:
     except _Superseded:
         log.info("ingestion: result discarded, attempt superseded: version=%s", version_id)
         return Outcome.SKIPPED
+    except (Exception, TimeLimitExceeded) as exc:
+        if _deleted(rt, version_id):
+            log.info(
+                "ingestion: version deleted meanwhile, attempt dropped: version=%s", version_id
+            )
+            return Outcome.SKIPPED
+        return _failed_attempt(rt, claim, exc)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+    log.info(
+        "ingestion: done version=%s parts=%s chars=%s notes=%s scanned=%s ocr=%s seconds=%.2f",
+        version_id,
+        len(parts),
+        sum(len(p.text) for p in parts),
+        len(collector.notes),
+        pages,
+        decision,
+        time.monotonic() - started,
+    )
+    if decision == documents.OCR_QUEUED:
+        _enqueue_ocr(settings, version_id)
+    _deliver(rt)
+    return Outcome.DONE
+
+
+def _failed_attempt(rt: Runtime, claim: documents.Claim, exc: BaseException) -> Outcome:
+    """A failed text pass of a version that still exists: permanent, transient or unexpected."""
+    version_id = claim.version_id
+    try:
+        raise exc
     except PermanentError as exc:
         log.info("ingestion: failed version=%s kind=%s reason=%s", version_id, claim.kind, exc.code)
         _fail(rt, claim, exc.message)
@@ -362,22 +402,6 @@ def process(rt: Runtime, version_id: uuid.UUID) -> Outcome:
         )
         _fail(rt, claim, INTERNAL)
         return Outcome.FAILED
-    finally:
-        shutil.rmtree(workdir, ignore_errors=True)
-    log.info(
-        "ingestion: done version=%s parts=%s chars=%s notes=%s scanned=%s ocr=%s seconds=%.2f",
-        version_id,
-        len(parts),
-        sum(len(p.text) for p in parts),
-        len(collector.notes),
-        pages,
-        decision,
-        time.monotonic() - started,
-    )
-    if decision == documents.OCR_QUEUED:
-        _enqueue_ocr(settings, version_id)
-    _deliver(rt)
-    return Outcome.DONE
 
 
 def _deliver(rt: Runtime) -> None:
@@ -472,6 +496,30 @@ def process_ocr(rt: Runtime) -> Outcome:
     except (_Superseded, ocr_module.OcrFailed):  # cancelled, reprocessed or recovered meanwhile
         log.info("ocr: result discarded, cancelled or superseded: version=%s", version_id)
         return Outcome.SKIPPED
+    except (Exception, TimeLimitExceeded) as exc:
+        if _deleted(rt, version_id):
+            log.info("ocr: version deleted meanwhile, attempt dropped: version=%s", version_id)
+            return Outcome.SKIPPED
+        return _failed_ocr_attempt(rt, claim, exc)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+    recognised = sum(1 for part in parts if part.ocr_applied and part.chunk_no == 1)
+    log.info(
+        "ocr: done version=%s pages=%s recognised=%s left=%s seconds=%.1f",
+        version_id,
+        claim.pages,
+        recognised,
+        remaining,
+        time.monotonic() - started,
+    )
+    _deliver(rt)
+    return Outcome.DONE
+
+
+def _failed_ocr_attempt(rt: Runtime, claim: documents.OcrClaim, exc: BaseException) -> Outcome:
+    version_id = claim.version_id
+    try:
+        raise exc
     except PermanentError as exc:
         log.info("ocr: failed version=%s reason=%s", version_id, exc.code)
         _fail_ocr(rt, claim, exc.message)
@@ -489,19 +537,6 @@ def process_ocr(rt: Runtime) -> Outcome:
         )
         _fail_ocr(rt, claim, OCR_INTERNAL)
         return Outcome.FAILED
-    finally:
-        shutil.rmtree(workdir, ignore_errors=True)
-    recognised = sum(1 for part in parts if part.ocr_applied and part.chunk_no == 1)
-    log.info(
-        "ocr: done version=%s pages=%s recognised=%s left=%s seconds=%.1f",
-        version_id,
-        claim.pages,
-        recognised,
-        remaining,
-        time.monotonic() - started,
-    )
-    _deliver(rt)
-    return Outcome.DONE
 
 
 def _fail_ocr(rt: Runtime, claim: documents.OcrClaim, message: str) -> None:

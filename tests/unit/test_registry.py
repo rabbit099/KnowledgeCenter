@@ -104,7 +104,15 @@ def test_catalog_matches_documented_permissions() -> None:
 def test_menu_sections_order_and_availability() -> None:
     registry = load_registry(["documents", "ingestion", "search"])
     admin = [i.label for i in registry.menu("admin")]
-    assert admin == ["Users", "Roles", "AD groups", "Audit log", "System"]
+    assert admin == [
+        "Users",
+        "Roles",
+        "AD groups",
+        "Categories",
+        "Duplicates",
+        "Audit log",
+        "System",
+    ]
     # Search (order 10) comes before "My documents" (order 20).
     assert [i.label for i in registry.menu("main")] == ["Search", "My documents"]
     assert {i.section for i in registry.menu()} == {"admin", "main"}

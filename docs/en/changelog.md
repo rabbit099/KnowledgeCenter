@@ -1,10 +1,50 @@
 # Changelog
 
-> Applies to: v0.5.1 · Last reviewed: 2026-12-07
+> Applies to: v0.6.0 · Last reviewed: 2026-12-16
 
 Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.6.0] - 2026-12-16
+
+Phase 5, document lifecycle: versions, categories, permanent deletion and the duplicate report, page previews of PDF files. Four expand-only migrations, no reindex (see Upgrade notes).
+
+### Added
+- **Versions** (Phase 5 stage A, ADR-036): "Wgraj nową wersję" on the document page (owner with `documents.upload`, or `documents.edit_any`) with an optional note; the version history (number, date, who, file, processing, note) with "Pobierz" and "Opublikuj tę wersję" for the owner and holders of `documents.read_drafts`. A new version of a published document waits: readers keep seeing and finding the published version until the new one is published. Restoring an older version = publishing it again (no copy of the file). Readers see the number and publication date of the published version. "Moje dokumenty" marks published documents whose newer version waits for publication (owner and `documents.publish_any`).
+- **Title and description** editable on the document page (same people as new versions); the description is shown on the document page and not searched.
+- Audit: `document.publish_version` (`version_id`, `previous_version_id`), `document.metadata_change` (`fields`); `document.upload` of a new version and `document.download` carry `version_no`.
+- **Categories** (Phase 5 stage B, ADR-037): a flat list managed in "Administracja → Kategorie" (`categories.manage`; names unique without regard to letter case and Polish characters; deleting a used category needs a confirmation and removes its assignments); several categories per document, assigned in "Edytuj tytuł, opis i kategorie" (owner with `documents.upload`, or `documents.edit_any`); labels on the document page and in search results; search filter "Kategoria" (any of the chosen, or "bez kategorii") and the facet "Kategorie w wynikach" counting only documents the user can find; `baza-wiedzy categories list | assign` for bulk assignment (e.g. an import). Audit: `category.create`, `category.rename`, `category.delete` (`assignments`), `document.categories_change` (category IDs only).
+- **Permanent deletion** (Phase 5 stage C, ADR-038, `documents.delete`, Admin only by default): "Usuń trwale…" for a document and "Usuń…" for a version, with a reason (duplicate / erasure) and a typed confirmation (version number, or the beginning of the document ID), without JavaScript too. The file, extracted text, index rows, e-mail headers and category assignments go; waiting jobs of the version do nothing. The published version of a published document goes only with another version published instead or after unpublishing; version numbers are never given again. Audit `document.version_delete`, `document.delete` (identifiers, version numbers, reason, number of files; never titles or file names).
+- **Duplicate report** "Administracja → Duplikaty" (`documents.edit_any`): groups of documents with identical content of the latest version among the documents the viewer can see, "Zostaw zaznaczony, pozostałe zarchiwizuj" (reversible), links to permanent deletion for `documents.delete`.
+- **Preview of PDF files** (Phase 5 stage D, ADR-039): "Podgląd" on the document page and in the version history shows the pages as images rendered on the server (WebP, the first `PREVIEW_MAX_PAGES` = 30 pages, "tylko pierwsze N stron" for longer files), with the same access rule as the download; "Podgląd jest przygotowywany" / "Podgląd niedostępny" states; audit `document.preview` once per opening. New settings `PREVIEW_AUTO`, `PREVIEW_MAX_PAGES`, `PREVIEW_TIMEOUT_SECONDS`, `PREVIEW_MEMORY_MB`; command `baza-wiedzy previews --missing | ID…`; `make perf-preview`.
+- `search-check` reports index rows written before the last title or description edit ("title or description changed after indexing"); `reindex-search --missing` and the worker start re-index them.
+
+### Changed
+- The search index holds only the latest and the published version of each document; rows of older versions are removed (their text stays in ingestion, so publishing one again needs no new extraction). After the upgrade the worker start removes such rows if any exist; `search-check` lists them as "indexed but no longer extracted or an older version".
+- After a publication or a title change the worker re-indexes the document (actor `search.refresh_document` on its own queue `search`, taken before waiting extractions): search results show the new version or title a few seconds later.
+- Waiting OCR of a version that stops being the latest is stopped; `baza-wiedzy ocr --pending` skips versions that are neither the latest nor the published one.
+- `make perf` generates versions (about 20% of documents with 2–3) and measures the index clean-up; it also generates 12 categories (1–3 on about 90% of documents) and measures the category filter and facet.
+- "Administracja" is shown to everyone who may open any page of the admin panel, also pages of modules (a role with only `categories.manage` gets "Kategorie").
+- `baza-wiedzy storage-cleanup` also removes files of deleted versions whose removal failed and originals no version refers to (older than `--orphans-older-than`, default 24 hours); above max(10, 1%) of the originals it stops and asks for `--remove-many-orphans`. It now needs the database.
+- `documents.delete` requires `documents.read_drafts` in a role (roles that lack it are marked "niespójna").
+- A worker that processes a version deleted meanwhile ends quietly ("skipped") instead of reporting an error.
+- `make perf` generates duplicates (about 3% of the documents in groups of 2–4) and measures the duplicate report; `make smoke` deletes a version permanently.
+- The `worker` service consumes the queues `ingestion`, `search` and `preview` (`docker-compose.yml`: `--queues ingestion search preview`); **recreate `worker` together with `app` at the update**, otherwise `/ready` reports `worker` as not ready with `no heartbeat for queue search` or `… preview`. An index refresh normally takes under a second and only a few seconds while the worker is busy; meanwhile a restored older version is not found by search. Page previews take about 0.6 MB of disk per PDF (`/data/storage/derived/`, may be left out of backups).
+- `pillow` is a direct dependency of the worker image (it was already there through OCRmyPDF; ADR-015).
+
+### Database
+- `documents_0007`: `doc_versions.note`, `doc_documents.metadata_changed_at` (nullable, expand only; 0.5.x runs on the new schema). No reindex needed.
+- `documents_0008`: tables `doc_categories`, `doc_document_categories` (expand only; 0.5.x runs on the new schema). No reindex needed (categories are not in the search index).
+- `documents_0009`: table `doc_file_deletions`, column `doc_documents.last_version_no` (nullable; expand only, 0.5.x runs on the new schema). No reindex needed.
+- `documents_0010`: `doc_versions.preview_status`, `preview_pages`, `preview_truncated`, `preview_error` (nullable; expand only, 0.5.x runs on the new schema). Existing PDF versions have no preview until `baza-wiedzy previews --missing`. Heads: `core_0003`, `documents_0010`, `ingestion_0002`, `search_0003`. No reindex needed.
+
+### Upgrade notes
+- **From 0.5.x**: take the release's `docker-compose.yml` and `.env.example` (new `PREVIEW_*` variables; the defaults are fine), set `APP_VERSION=0.6.0`, `docker compose pull`, stop `worker` and `ocr-worker`, `docker compose run --rm app baza-wiedzy migrate` (expected: `Database schema is up to date (heads: core_0003, documents_0010, ingestion_0002, search_0003).`), then `docker compose up -d` — this recreates `worker` with the new queues; `/ready` shows five checks `ok`.
+- **No reindex** and no reprocessing: the migrations only add tables and nullable columns. Tested from a v0.5.1 database with synthetic documents (text, PDF, scan with OCR, DOCX, e-mail with attachment; drafts, published, archived): every table identical in its existing columns, `search-check` clean, the same search results for every role, version numbers continue after the highest existing one.
+- **Previews of existing PDFs** are not rendered by themselves: `docker compose exec app baza-wiedzy previews --missing` (expected: `Queued for preview: N; …`; about 0.3–0.4 s per page in the worker, after waiting extractions). Disk: about 0.6 MB per PDF version in `/data/storage/derived/`.
+- **Import of older documents**: with `PREVIEW_AUTO=false` during the import, then `previews --missing`.
+- Rollback to 0.5.1 runs on the new schema (expand only); the features of 0.6.0 (versions, categories, deletion, previews) are not available in it, and data written by them stays in the database for the next update.
 
 ## [0.5.1] - 2026-12-07
 

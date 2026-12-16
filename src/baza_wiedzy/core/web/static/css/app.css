@@ -91,3 +91,17 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .badge-ocr-failed { background: #f9dedc; color: var(--fail); margin-left: 0.3rem; }
 .badge-ocr-on_hold, .badge-ocr-none { background: #fff1cc; color: #5c4400; margin-left: 0.3rem; }
 .badge-ocr-skipped { background: #e3e3e3; color: #3d3d3d; margin-left: 0.3rem; }
+.pre-line { white-space: pre-line; }
+.edit-box { margin: 1rem 0; }
+.edit-box summary { cursor: pointer; font-weight: 600; }
+.badge-waiting { background: #fff1cc; color: #6b4b00; }
+.inline-form { display: flex; gap: 0.5rem; align-items: end; flex-wrap: wrap; margin: 0; }
+.badge-category { background: #e6eef9; color: #1f4f8a; }
+.hit-categories { margin: 0.2rem 0; }
+.facet { margin: 0.5rem 0 1rem; }
+.facet a[aria-current] { font-weight: 600; }
+.category-filter { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
+.category-filter legend, .category-filter p { flex-basis: 100%; }
+.danger, button.danger, a.button.danger { background: #a4262c; border-color: #a4262c; color: #fff; }
+.duplicate-group { border: 1px solid #ccc; border-radius: 4px; padding: 0.5rem 1rem; margin: 1rem 0; }
+.preview-page img { max-width: 100%; height: auto; border: 1px solid #ccc; background: #fff; }

@@ -88,6 +88,8 @@ def test_storage_cleanup_removes_expired_batches(
     for item in (tmp_path / ".batches").iterdir():
         if old in item.name:
             os.utime(item, (past, past))
+    # The database part (deleted versions, orphans) runs in tests/integration.
+    monkeypatch.setattr("baza_wiedzy.cli._deleted_and_orphaned_files", lambda *_: 0)
     assert main(["storage-cleanup"]) == 0
     out = capsys.readouterr().out
     assert "Removed 1 expired upload batch(es)" in out and "UPLOAD_BATCH_HOURS=24" in out

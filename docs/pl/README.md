@@ -1,6 +1,6 @@
 # Baza Wiedzy — Dokumentacja (polski)
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
 
 Baza Wiedzy (nazwa robocza) to wewnętrzna aplikacja webowa. Użytkownicy wgrywają dokumenty (PDF, DOCX, DOC, TXT, EML, MSG), system odczytuje ich tekst (OCR dla skanów) i wyszukuje dokumenty zawierające wpisaną frazę. Działa w Dockerze na serwerze z Linuksem.
 
@@ -71,18 +71,20 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 - [x] Etykieta „tekst z OCR” w wynikach wyszukiwania i ranking × 0,9 dla tekstu z OCR; pomiary (`make perf-ocr`, fast kontra `tessdata_best`, `--deskew`); złote testy wyszukiwania na wadliwych skanach; `make relevance` czeka na OCR (etap C, ADR-034)
 
 ### Faza 5 — Cykl życia dokumentu
-- [ ] Wersje, publikacja wybranej wersji (szkic / opublikowany / zarchiwizowany: Faza 3)
-- [ ] Kategorie oraz filtr kategorii w wyszukiwaniu
-- [ ] Podgląd w przeglądarce (opcjonalnie; ADR-025: osobna domena albo staranna ocena CSP)
-- [ ] Edycja tytułu albo metadanych reindeksuje `srch_documents` wersji (zdarzenie albo wywołanie przez `search`)
-- [ ] Usuwanie wierszy indeksu wersji, które nie są ani najnowsze, ani opublikowane
-- [ ] Obsługa duplikatów
+- [x] Wersje, publikacja wybranej wersji (szkic / opublikowany / zarchiwizowany: Faza 3)
+- [x] Kategorie oraz filtr kategorii w wyszukiwaniu
+- [x] Podgląd w przeglądarce: strony PDF jako obrazy renderowane na serwerze (etap D, ADR-039)
+- [x] Edycja tytułu albo metadanych reindeksuje `srch_documents` wersji (zdarzenie albo wywołanie przez `search`)
+- [x] Usuwanie wierszy indeksu wersji, które nie są ani najnowsze, ani opublikowane
+- [x] Obsługa duplikatów i trwałe usuwanie wersji oraz dokumentów (etap C, ADR-038)
 
 ### Faza 6 — Utrzymanie
 - [ ] Workflow wydań (tagi → GHCR)
 - [ ] `update.sh`, `rollback.sh`
 - [ ] `backup.sh`, `restore.sh`, procedura testu odtwarzania
 - [ ] `update.sh`, `backup.sh`, `restore.sh` obejmują `ocr-worker` (zatrzymywany na czas migracji i odtwarzania) i `/data/storage/.batches/` (w kopii plików), jak opisuje deployment-operations.md od 0.5.0
+- [ ] `update.sh` odtwarza `worker` (i `ocr-worker`) razem z `app`, żeby `/ready` nie zgłaszało `no heartbeat for queue preview` (ani `search`) po aktualizacji z nową komendą workera (0.6.0)
+- [ ] Import starszych dokumentów: z `PREVIEW_AUTO=false`, potem uzupełnienie podglądów przez `baza-wiedzy previews --missing` (ADR-039)
 - [ ] Kompletny poradnik dla operatora
 
 ### Faza 7 — Utwardzenie i odbiór
@@ -98,5 +100,6 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 - [ ] Trafność wyszukiwania w tekście z OCR na własnych skanach właściciela (`make relevance … OCR=1`, lokalnie); ponowna decyzja o `tessdata_best` i progu obrotu, jeśli giną słowa (ADR-034)
 - [ ] Na serwerze po aktualizacji do 0.5.0: `baza-wiedzy ocr --pending [--max-pages 30]` dla skanów sprzed 0.5.0; sprawdzenie szybkości OCR na procesorze serwera (`docker compose logs ocr-worker`, `seconds=` na dokument)
 - [ ] Do oceny (backlog): poprawianie literówek w treści (słownik słów z `ts_stat` + trigramy); wersje z błędem przetwarzania znajdowane po tytule (słownik bez polskich znaków oceniony i odrzucony, ADR-028)
+- [ ] Spike (backlog): PDF z warstwą tekstu bez Ghostscriptu (przeszukiwalny PDF jako plik pochodny, odroczony w ADR-040; ADR-031 zachowuje tylko tekst; Ghostscript, AGPL, wraca tylko decyzją właściciela)
 - [ ] Wyszukiwanie przy równoległości: mniej relacji na instrukcję albo PostgreSQL 18, jeśli potrzeba więcej niż ~10 wyszukiwań/s (ADR-028); ustawienia pamięci przed 100 000 dokumentów
 - [ ] Usunąć albo skrócić stare logi proxy sprzed 0.4.0, jeśli mogą zawierać tokeny CSRF (dziennik zmian 0.4.0, Security)

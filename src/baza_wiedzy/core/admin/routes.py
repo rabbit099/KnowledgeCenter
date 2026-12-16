@@ -23,7 +23,13 @@ from baza_wiedzy.core.admin.errors import AdminError
 from baza_wiedzy.core.admin.roles import RoleInUse
 from baza_wiedzy.core.audit import viewer
 from baza_wiedzy.core.audit.service import Actor, record
-from baza_wiedzy.core.auth.deps import Db, require_any_permission, require_permission
+from baza_wiedzy.core.auth.deps import (
+    ACCESS_MARKER,
+    Db,
+    PermissionDenied,
+    require_permission,
+    require_user,
+)
 from baza_wiedzy.core.auth.ldap import AdDirectory, normalize_login
 from baza_wiedzy.core.auth.routes import client_ip
 from baza_wiedzy.core.db.models import SYSTEM_ROLE_ADMIN, AdGroupRoleMap, Role, User
@@ -34,7 +40,6 @@ from baza_wiedzy.core.registry import ModuleRegistry
 
 router = APIRouter(prefix="/admin")
 
-ADMIN_CODES = ("users.manage", "roles.manage", "audit.view", "settings.manage", "system.view")
 UsersManage = Annotated[CurrentUser, Depends(require_permission("users.manage"))]
 RolesManage = Annotated[CurrentUser, Depends(require_permission("roles.manage"))]
 SystemView = Annotated[CurrentUser, Depends(require_permission("system.view"))]
@@ -99,10 +104,27 @@ def _page(value: str | None) -> int:
 # --- shell ----------------------------------------------------------------------------------
 
 
+def require_admin_page(
+    request: Request, user: Annotated[CurrentUser, Depends(require_user)]
+) -> CurrentUser:
+    """Any permission of an admin menu item, core or module (e.g. categories.manage): the core
+    reads the codes from the registry and never lists module permissions itself."""
+    registry: ModuleRegistry = request.app.state.registry
+    codes = [i.permission for i in registry.menu("admin") if i.permission is not None]
+    if not any(user.can(code) for code in codes):
+        raise PermissionDenied("users.manage")
+    return user
+
+
+setattr(require_admin_page, ACCESS_MARKER, "admin-menu")  # tests/route_helpers.py: allowed()
+
+
 @router.get("", include_in_schema=False)
 def admin_home(
-    request: Request, user: Annotated[CurrentUser, Depends(require_any_permission(*ADMIN_CODES))]
+    request: Request, user: Annotated[CurrentUser, Depends(require_admin_page)]
 ) -> Response:
+    """The first admin page this user may open (core pages and pages of modules, e.g.
+    categories.manage); 403 when there is none."""
     registry: ModuleRegistry = request.app.state.registry
     for item in registry.menu("admin"):
         if item.permission is None or user.can(item.permission):

@@ -90,7 +90,14 @@ def create_app(settings: Settings | None = None, *, setup_logging: bool = True) 
         "database": health.database_check(engine),
         "redis": health.redis_check(redis_client),
         "schema": schema_check(engine, settings),
-        "worker": heartbeat_check(redis_client, "ingestion"),
+        # The worker consumes "ingestion", "preview" (ADR-039) and, with search enabled,
+        # "search" (ADR-036).
+        "worker": heartbeat_check(
+            redis_client,
+            "ingestion",
+            "preview",
+            *(("search",) if "search" in registry else ()),
+        ),
     }
     if "ingestion" in registry and settings.ocr_enabled:
         # ocr-worker (ADR-033): OCR waits silently when it is down, so /ready says so.

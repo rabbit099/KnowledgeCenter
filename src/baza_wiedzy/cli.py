@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import sys
+import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from baza_wiedzy import __version__
 
 if TYPE_CHECKING:
+    from baza_wiedzy.core.config import Settings
     from baza_wiedzy.core.runtime import Runtime
 
 
@@ -331,6 +333,123 @@ def _storage_cleanup(args: argparse.Namespace) -> int:
         f"Removed {batches} expired upload batch(es) from {settings.storage_dir}/.batches "
         f"(older than UPLOAD_BATCH_HOURS={settings.upload_batch_hours})."
     )
+    return _deleted_and_orphaned_files(settings, args)
+
+
+def _deleted_and_orphaned_files(settings: Settings, args: argparse.Namespace) -> int:
+    """Files of deleted versions whose removal did not finish (doc_file_deletions), and
+    originals no version refers to (ADR-038)."""
+    from baza_wiedzy.core.db.session import make_engine, make_session_factory
+    from baza_wiedzy.modules.documents import deletion
+    from baza_wiedzy.modules.documents.storage import LocalStorage
+
+    if args.orphans_older_than < 1:
+        print("--orphans-older-than must be at least 1 hour (uploads in progress).")
+        return 2
+    storage = LocalStorage(settings.storage_dir)
+    engine = make_engine(settings)
+    try:
+        with make_session_factory(engine)() as db:
+            done, failing = deletion.purge_pending(db, storage)
+            orphans, scanned = deletion.unreferenced(
+                db, storage, int(args.orphans_older_than * 3600)
+            )
+    finally:
+        engine.dispose()
+    print(f"Files of deleted versions removed: {done}; still failing: {failing}.")
+    # Safety brake: many unreferenced originals usually mean a wrong DATABASE_URL or a restore
+    # of the database without the files, not real orphans.
+    limit = max(10, scanned // 100)
+    if len(orphans) > limit and not args.remove_many_orphans:
+        print(
+            f"Originals that no version refers to: {len(orphans)} of {scanned}; NOT removed "
+            f"(more than {limit}). Check DATABASE_URL and the last restore; to remove them "
+            "anyway run again with --remove-many-orphans."
+        )
+        return 1
+    removed = 0
+    for key in orphans:
+        try:
+            removed += storage.remove(key) > 0
+        except OSError as exc:
+            print(f"Could not remove the orphaned original {key}: {type(exc).__name__}")
+    print(f"Originals that no version refers to: {len(orphans)} of {scanned}; removed {removed}.")
+    return 1 if failing or removed < len(orphans) else 0
+
+
+def _categories_list(args: argparse.Namespace) -> int:
+    from baza_wiedzy.core.config import Settings
+    from baza_wiedzy.core.db.session import make_engine, make_session_factory
+    from baza_wiedzy.modules.documents import categories
+
+    engine = make_engine(Settings())
+    try:
+        with make_session_factory(engine).begin() as db:
+            counts = categories.assignment_counts(db)
+            rows = [(c.id, c.name, counts.get(c.id, 0)) for c in categories.all_categories(db)]
+    finally:
+        engine.dispose()
+    for category_id, name, count in rows:
+        print(f"{category_id}  {count:>6}  {name}")
+    print(f"{len(rows)} category(ies).")
+    return 0
+
+
+def _document_ids(args: argparse.Namespace) -> list[uuid.UUID]:
+    values = list(args.document or [])
+    if args.ids_file:
+        stream = sys.stdin if args.ids_file == "-" else open(args.ids_file, encoding="utf-8")  # noqa: SIM115
+        with stream:
+            values += [line.split("#", 1)[0].strip() for line in stream]
+    ids: list[uuid.UUID] = []
+    for value in values:
+        if not value:
+            continue
+        try:
+            ids.append(uuid.UUID(value))
+        except ValueError:
+            raise _CliError(f"Not a document ID: {value!r}.") from None
+    if not ids:
+        raise _CliError("No document IDs (--document or --ids-file).")
+    return ids
+
+
+def _categories_assign(args: argparse.Namespace) -> int:
+    """Bulk assignment (e.g. after an import), audited per document with source cli."""
+    from baza_wiedzy.core.audit.service import CLI_ACTOR
+    from baza_wiedzy.core.config import Settings
+    from baza_wiedzy.core.db.session import make_engine, make_session_factory
+    from baza_wiedzy.modules.documents import categories
+
+    document_ids = _document_ids(args)
+    engine = make_engine(Settings())
+    try:
+        with make_session_factory(engine).begin() as db:
+            chosen = []
+            for raw in args.category:
+                category = categories.find_by_name(db, raw)
+                if category is None and args.create_missing and not args.remove:
+                    try:
+                        category = categories.create(db, CLI_ACTOR, raw, ip=None)
+                    except categories.CategoryError as exc:
+                        raise _CliError(exc.message % exc.params) from exc
+                    print(f"Created the category {category.name!r}.")
+                if category is None:
+                    raise _CliError(
+                        f"No category named {raw!r} (see: baza-wiedzy categories list; "
+                        "--create-missing creates it)."
+                    )
+                chosen.append(category.id)
+            try:
+                changed, unchanged = categories.assign_many(
+                    db, CLI_ACTOR, document_ids, chosen, remove=args.remove
+                )
+            except categories.CategoryError as exc:
+                raise _CliError(exc.message % exc.params) from exc
+    finally:
+        engine.dispose()
+    verb = "removed from" if args.remove else "assigned to"
+    print(f"Categories {verb} {changed} document(s); {unchanged} already as requested.")
     return 0
 
 
@@ -397,6 +516,56 @@ def _reprocess(args: argparse.Namespace) -> int:
             queued += 1
         if targets:
             print(f"Queued for processing again: {queued}; skipped (busy): {busy}.")
+    finally:
+        rt.close()
+    return 0
+
+
+def _previews(args: argparse.Namespace) -> int:
+    """`previews --missing [--failed]` and `previews ID...` (Phase 5 stage D, ADR-039)."""
+    import uuid
+
+    from baza_wiedzy.modules.documents.services import api as documents
+    from baza_wiedzy.modules.ingestion.tasks import enqueue_preview
+
+    if bool(args.ids) == bool(args.missing):
+        raise _CliError("Give document or version IDs, or --missing (not both).")
+    rt = _cli_runtime()
+    try:
+        with rt.session_factory() as db:
+            if args.missing:
+                targets = documents.previews.missing(db, failed_too=args.failed)
+            else:
+                targets = []
+                for raw in args.ids:
+                    try:
+                        key = uuid.UUID(raw)
+                    except ValueError as exc:
+                        raise _CliError(f"Not an ID: {raw!r}.") from exc
+                    if db.get(documents.Version, key) is not None:
+                        targets.append(key)
+                        continue
+                    document = db.get(documents.Document, key)
+                    if document is None or document.latest_version_id is None:
+                        raise _CliError(f"No document or version with ID {raw}.")
+                    targets += [
+                        v
+                        for v in (document.latest_version_id, document.published_version_id)
+                        if v is not None
+                    ]
+        targets = list(dict.fromkeys(targets))
+        queued: list[uuid.UUID] = []
+        for start in range(0, len(targets), 500):
+            with rt.session_factory.begin() as db:
+                queued += documents.previews.request(
+                    db, targets[start : start + 500], failed_too=args.failed or bool(args.ids)
+                )
+        for version_id in queued:
+            enqueue_preview(version_id, rt.settings)
+        print(
+            f"Queued for preview: {len(queued)}; nothing to do (not a PDF, already done or "
+            f"waiting): {len(targets) - len(queued)}."
+        )
     finally:
         rt.close()
     return 0
@@ -516,7 +685,7 @@ def _reindex_search(args: argparse.Namespace) -> int:
                 targets = [*result.missing, *indexer.indexed_counts(db), *result.different]
                 targets = [v for v in dict.fromkeys(targets) if v not in result.orphaned]
             elif args.missing:
-                targets = [*result.missing, *result.different]
+                targets = [*result.missing, *result.different, *result.stale]
             for raw in args.version or []:
                 targets.append(uuid.UUID(raw))
             for raw in args.document or []:
@@ -555,7 +724,8 @@ def _search_check(_: argparse.Namespace) -> int:
     for label, ids in (
         ("not indexed", result.missing),
         ("different number of parts", result.different),
-        ("indexed but no longer extracted", result.orphaned),
+        ("indexed but no longer extracted or an older version", result.orphaned),
+        ("title or description changed after indexing", result.stale),
     ):
         print(f"  {label}: {len(ids)}")
         for version_id in ids[:20]:
@@ -639,10 +809,39 @@ def main(argv: Sequence[str] | None = None) -> int:
     user_active.add_argument("state", choices=["on", "off"])
     user_active.set_defaults(handler=_user_active)
 
+    categories_cmd = commands.add_parser(
+        "categories", help="list categories; assign them to many documents (e.g. an import)"
+    )
+    categories_actions = categories_cmd.add_subparsers(
+        dest="categories_command", metavar="ACTION", required=True
+    )
+    categories_list = categories_actions.add_parser(
+        "list", help="ID, number of documents, name (Polish order)"
+    )
+    categories_list.set_defaults(handler=_categories_list)
+    assign = categories_actions.add_parser(
+        "assign",
+        help="add (or --remove) categories to documents given by ID; audited per document",
+    )
+    assign.add_argument(
+        "--category", action="append", required=True, metavar="NAME",
+        help="category name (letter case and Polish characters do not matter); repeatable",
+    )  # fmt: skip
+    assign.add_argument("--document", action="append", metavar="ID", help="document ID; repeatable")
+    assign.add_argument(
+        "--ids-file", metavar="FILE", help="file with one document ID per line ('-': stdin)"
+    )
+    assign.add_argument(
+        "--create-missing", action="store_true", help="create categories that do not exist"
+    )
+    assign.add_argument("--remove", action="store_true", help="remove instead of adding")
+    assign.set_defaults(handler=_categories_assign)
+
     cleanup = commands.add_parser(
         "storage-cleanup",
-        help="remove orphaned files of interrupted uploads (.incoming/) and expired upload "
-        "batches with their undecided duplicates (.batches/)",
+        help="remove orphaned files of interrupted uploads (.incoming/), expired upload "
+        "batches with their undecided duplicates (.batches/), files of deleted versions not "
+        "removed yet and originals no version refers to",
     )
     cleanup.add_argument(
         "--older-than",
@@ -650,6 +849,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=1.0,
         metavar="HOURS",
         help="age limit for .incoming/ (default 1; .batches/ uses UPLOAD_BATCH_HOURS)",
+    )
+    cleanup.add_argument(
+        "--orphans-older-than",
+        type=float,
+        default=24.0,
+        metavar="HOURS",
+        help="age limit for originals no version refers to (default 24, at least 1): a file "
+        "stored by an upload whose database transaction has not committed yet is younger",
+    )
+    cleanup.add_argument(
+        "--remove-many-orphans",
+        action="store_true",
+        help="remove unreferenced originals even when there are more than max(10, 1%%)",
     )
     cleanup.set_defaults(handler=_storage_cleanup)
 
@@ -693,6 +905,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         "that attempt ignores the limit (audited, source cli_override)",
     )
     ocr.set_defaults(handler=_ocr)
+
+    previews = commands.add_parser(
+        "previews",
+        help="render page previews of PDF versions in the worker (queue preview)",
+    )
+    previews.add_argument(
+        "ids",
+        nargs="*",
+        metavar="ID",
+        help="document ID (its latest and published version) or version ID; failed ones again",
+    )
+    previews.add_argument(
+        "--missing",
+        action="store_true",
+        help="the latest and published PDF version of every document without a preview "
+        "(after an import, or after switching PREVIEW_AUTO on)",
+    )
+    previews.add_argument(
+        "--failed", action="store_true", help="with --missing: also failed and skipped ones"
+    )
+    previews.set_defaults(handler=_previews)
 
     events = commands.add_parser("events", help="event outbox of the ingestion module")
     events_commands = events.add_subparsers(dest="events_command", metavar="ACTION", required=True)

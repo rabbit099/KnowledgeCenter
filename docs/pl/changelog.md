@@ -1,10 +1,50 @@
 # Dziennik zmian
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
 
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowanie: [SemVer](https://semver.org/lang/pl/).
 
 ## [Unreleased]
+
+## [0.6.0] - 2026-12-16
+
+Faza 5, cykl życia dokumentu: wersje, kategorie, trwałe usuwanie i raport duplikatów, podgląd stron plików PDF. Cztery migracje tylko typu expand, bez reindeksacji (zobacz Uwagi do aktualizacji).
+
+### Dodano
+- **Wersje** (Faza 5 etap A, ADR-036): „Wgraj nową wersję” na stronie dokumentu (właściciel z `documents.upload` albo `documents.edit_any`) z opcjonalną notatką; historia wersji (numer, data, kto, plik, przetwarzanie, notatka) z „Pobierz” i „Opublikuj tę wersję” dla właściciela i osób z `documents.read_drafts`. Nowa wersja opublikowanego dokumentu czeka: czytelnicy widzą i znajdują opublikowaną wersję, dopóki nowa nie zostanie opublikowana. Przywrócenie starszej wersji = jej ponowna publikacja (bez kopii pliku). Czytelnicy widzą numer i datę publikacji opublikowanej wersji. „Moje dokumenty” oznaczają opublikowane dokumenty, których nowsza wersja czeka na publikację (właściciel i `documents.publish_any`).
+- **Tytuł i opis** edytowalne na stronie dokumentu (te same osoby co przy nowych wersjach); opis jest widoczny na stronie dokumentu i nie jest przeszukiwany.
+- Audyt: `document.publish_version` (`version_id`, `previous_version_id`), `document.metadata_change` (`fields`); `document.upload` nowej wersji i `document.download` mają `version_no`.
+- **Kategorie** (Faza 5 etap B, ADR-037): płaska lista prowadzona w „Administracja → Kategorie” (`categories.manage`; nazwy unikalne bez względu na wielkość liter i polskie znaki; usunięcie używanej kategorii wymaga potwierdzenia i zdejmuje przypisania); wiele kategorii na dokument, przypisywanych w „Edytuj tytuł, opis i kategorie” (właściciel z `documents.upload` albo `documents.edit_any`); etykiety na stronie dokumentu i w wynikach wyszukiwania; filtr „Kategoria” (dowolna z wybranych albo „bez kategorii”) i faseta „Kategorie w wynikach” licząca tylko dokumenty, które użytkownik może znaleźć; `baza-wiedzy categories list | assign` do zbiorczego przypisywania (np. import). Audyt: `category.create`, `category.rename`, `category.delete` (`assignments`), `document.categories_change` (tylko identyfikatory kategorii).
+- **Trwałe usuwanie** (Faza 5 etap C, ADR-038, `documents.delete`, domyślnie tylko Admin): „Usuń trwale…” dla dokumentu i „Usuń…” dla wersji, z powodem (duplikat / usunięcie danych) i wpisywanym potwierdzeniem (numer wersji albo początek identyfikatora dokumentu), także bez JavaScriptu. Znikają plik, wyodrębniony tekst, wiersze indeksu, nagłówki e-maila i przypisania kategorii; czekające zadania wersji niczego nie robią. Opublikowana wersja opublikowanego dokumentu znika tylko razem z publikacją innej wersji albo po cofnięciu publikacji; numery wersji nigdy nie są nadawane ponownie. Audyt `document.version_delete`, `document.delete` (identyfikatory, numery wersji, powód, liczba plików; nigdy tytuły ani nazwy plików).
+- **Raport duplikatów** „Administracja → Duplikaty” (`documents.edit_any`): grupy dokumentów o identycznej zawartości najnowszej wersji spośród dokumentów widocznych dla oglądającego, „Zostaw zaznaczony, pozostałe zarchiwizuj” (odwracalne), odnośniki do trwałego usunięcia dla `documents.delete`.
+- **Podgląd plików PDF** (Faza 5 etap D, ADR-039): „Podgląd” na stronie dokumentu i w historii wersji pokazuje strony jako obrazy renderowane na serwerze (WebP, pierwsze `PREVIEW_MAX_PAGES` = 30 stron, „tylko pierwsze N stron” dla dłuższych plików), z tą samą regułą dostępu co pobranie; stany „Podgląd jest przygotowywany” / „Podgląd niedostępny”; audyt `document.preview` raz na otwarcie. Nowe ustawienia `PREVIEW_AUTO`, `PREVIEW_MAX_PAGES`, `PREVIEW_TIMEOUT_SECONDS`, `PREVIEW_MEMORY_MB`; polecenie `baza-wiedzy previews --missing | ID…`; `make perf-preview`.
+- `search-check` zgłasza wiersze indeksu zapisane przed ostatnią edycją tytułu albo opisu („title or description changed after indexing”); `reindex-search --missing` i start workera indeksują je ponownie.
+
+### Zmieniono
+- Indeks wyszukiwania zawiera tylko najnowszą i opublikowaną wersję każdego dokumentu; wiersze starszych wersji są usuwane (ich tekst zostaje w ingestion, więc ponowna publikacja nie wymaga nowej ekstrakcji). Po aktualizacji start workera usuwa takie wiersze, jeśli istnieją; `search-check` pokazuje je jako „indexed but no longer extracted or an older version”.
+- Po publikacji albo zmianie tytułu worker indeksuje dokument ponownie (aktor `search.refresh_document` we własnej kolejce `search`, brany przed czekającymi ekstrakcjami): wyniki wyszukiwania pokazują nową wersję albo tytuł kilka sekund później.
+- Czekający OCR wersji, która przestaje być najnowsza, jest zatrzymywany; `baza-wiedzy ocr --pending` pomija wersje, które nie są ani najnowsze, ani opublikowane.
+- „Administracja” jest widoczna dla każdego, kto może otworzyć dowolną stronę panelu, także strony modułów (rola z samym `categories.manage` dostaje „Kategorie”).
+- `make perf` generuje wersje (około 20% dokumentów z 2–3) i mierzy sprzątanie indeksu; generuje też 12 kategorii (1–3 na około 90% dokumentów) i mierzy filtr kategorii i fasetę.
+- `baza-wiedzy storage-cleanup` usuwa też pliki usuniętych wersji, których usunięcie się nie udało, oraz oryginały, do których nie odwołuje się żadna wersja (starsze niż `--orphans-older-than`, domyślnie 24 godziny); powyżej max(10, 1%) oryginałów zatrzymuje się i prosi o `--remove-many-orphans`. Potrzebuje teraz bazy danych.
+- `documents.delete` wymaga w roli `documents.read_drafts` (role bez niego są oznaczone „niespójna”).
+- Worker przetwarzający wersję usuniętą w międzyczasie kończy spokojnie („pominięte”) zamiast zgłaszać błąd.
+- `make perf` generuje duplikaty (około 3% dokumentów w grupach po 2–4) i mierzy raport duplikatów; `make smoke` trwale usuwa wersję.
+- Usługa `worker` obsługuje kolejki `ingestion`, `search` i `preview` (`docker-compose.yml`: `--queues ingestion search preview`); **przy aktualizacji odtwórz `worker` razem z `app`**, inaczej `/ready` zgłasza `worker` jako niegotowy z `no heartbeat for queue search` albo `… preview`. Odświeżenie indeksu zwykle trwa poniżej sekundy, a przy zajętym workerze tylko kilka sekund; w tym czasie przywrócona starsza wersja nie jest znajdowana przez wyszukiwarkę. Podgląd stron zajmuje około 0,6 MB miejsca na plik PDF (`/data/storage/derived/`, można go pominąć w kopiach zapasowych).
+- `pillow` jest bezpośrednią zależnością obrazu workera (był już w nim przez OCRmyPDF; ADR-015).
+
+### Migracje
+- `documents_0007`: `doc_versions.note`, `doc_documents.metadata_changed_at` (dopuszczają NULL, tylko expand; 0.5.x działa na nowym schemacie). Reindeksacja niepotrzebna.
+- `documents_0008`: tabele `doc_categories`, `doc_document_categories` (tylko expand; 0.5.x działa na nowym schemacie). Reindeksacja niepotrzebna (kategorii nie ma w indeksie wyszukiwania).
+- `documents_0009`: tabela `doc_file_deletions`, kolumna `doc_documents.last_version_no` (dopuszcza NULL; tylko expand, 0.5.x działa na nowym schemacie). Reindeksacja niepotrzebna.
+- `documents_0010`: `doc_versions.preview_status`, `preview_pages`, `preview_truncated`, `preview_error` (dopuszczają NULL; tylko expand, 0.5.x działa na nowym schemacie). Istniejące wersje PDF nie mają podglądu do czasu `baza-wiedzy previews --missing`. Głowy: `core_0003`, `documents_0010`, `ingestion_0002`, `search_0003`. Reindeksacja niepotrzebna.
+
+### Uwagi do aktualizacji
+- **Z 0.5.x**: weź `docker-compose.yml` i `.env.example` wydania (nowe zmienne `PREVIEW_*`; wartości domyślne wystarczą), ustaw `APP_VERSION=0.6.0`, `docker compose pull`, zatrzymaj `worker` i `ocr-worker`, `docker compose run --rm app baza-wiedzy migrate` (oczekiwane: `Database schema is up to date (heads: core_0003, documents_0010, ingestion_0002, search_0003).`), potem `docker compose up -d` — to odtwarza `worker` z nowymi kolejkami; `/ready` pokazuje pięć sprawdzeń `ok`.
+- **Bez reindeksacji** i bez ponownego przetwarzania: migracje tylko dodają tabele i kolumny dopuszczające NULL. Przetestowane na bazie v0.5.1 z syntetycznymi dokumentami (tekst, PDF, skan z OCR, DOCX, e-mail z załącznikiem; szkice, opublikowane, zarchiwizowane): każda tabela identyczna w istniejących kolumnach, `search-check` czysty, te same wyniki wyszukiwania dla każdej roli, numery wersji kontynuowane od najwyższego istniejącego.
+- **Podglądy istniejących PDF** nie powstają same: `docker compose exec app baza-wiedzy previews --missing` (oczekiwane: `Queued for preview: N; …`; około 0,3–0,4 s na stronę w workerze, po oczekujących ekstrakcjach). Dysk: około 0,6 MB na wersję PDF w `/data/storage/derived/`.
+- **Import starszych dokumentów**: z `PREVIEW_AUTO=false` na czas importu, potem `previews --missing`.
+- Powrót do 0.5.1 działa na nowym schemacie (tylko expand); funkcje 0.6.0 (wersje, kategorie, usuwanie, podglądy) nie są w nim dostępne, a zapisane przez nie dane zostają w bazie do następnej aktualizacji.
 
 ## [0.5.1] - 2026-12-07
 

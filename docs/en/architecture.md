@@ -1,6 +1,6 @@
 # Architecture
 
-> Applies to: v0.5.1 · Last reviewed: 2026-12-07
+> Applies to: v0.6.0 · Last reviewed: 2026-12-16
 
 ## Overview
 
@@ -91,6 +91,7 @@ Active Directory over LDAPS (service account finds the user, then a bind with th
 
 ```
 /data/storage/originals/<aa>/<bb>/<key>    original file (immutable, read-only, key = random UUID)
+/data/storage/derived/<aa>/<bb>/<key>/     page previews of a PDF version (page-NNNN.webp, ADR-039)
 /data/storage/.incoming/<uuid>.part        upload in progress (same volume, then atomic rename)
 /data/storage/.batches/<id>.json, <id>/    result of a multi-file upload, possible duplicates
                                            waiting for a decision (UPLOAD_BATCH_HOURS, ADR-032)

@@ -1,6 +1,6 @@
 # Uwierzytelnianie, uprawnienia i audyt
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
 
 ## Uwierzytelnianie
 
@@ -100,13 +100,13 @@ Uprawnienia to stałe kody zdefiniowane w aplikacji. Role są zestawami uprawnie
 | Kod | Pozwala na |
 |---|---|
 | `documents.read` | Wyszukiwanie, podgląd i pobieranie opublikowanych dokumentów |
-| `documents.upload` | Wgrywanie dokumentów i nowych wersji (zaczynają jako szkice) |
+| `documents.upload` | Wgrywanie dokumentów (zaczynają jako szkice); nowe wersje, tytuł, opis i kategorie własnych dokumentów |
 | `documents.publish` | Publikowanie i wycofywanie własnych dokumentów |
 | `documents.publish_any` | Publikowanie i wycofywanie dokumentów wgranych przez innych |
 | `documents.read_drafts` | Widzenie i wyszukiwanie wszystkich szkiców |
-| `documents.edit_any` | Edycję metadanych, archiwizację i przywracanie cudzych dokumentów |
-| `documents.delete` | Trwałe usuwanie dokumentów (wymóg RODO) |
-| `categories.manage` | Tworzenie, zmianę nazw i usuwanie kategorii |
+| `documents.edit_any` | Nowe wersje, tytuł, opis, kategorie, archiwizację i przywracanie cudzych dokumentów |
+| `documents.delete` | Trwałe usuwanie wersji i dokumentów (duplikaty, usunięcie danych zgodnie z RODO); wymaga `documents.read_drafts` |
+| `categories.manage` | Tworzenie, zmianę nazw i usuwanie kategorii („Administracja → Kategorie”; przypisywanie ich dokumentom to edycja dokumentu, zob. niżej) |
 | `users.manage` | Zarządzanie użytkownikami, nadawanie ról, unieważnianie sesji |
 | `roles.manage` | Tworzenie i edycję ról, mapowanie grup AD na role |
 | `audit.view` | Przeglądanie logu audytowego |
@@ -115,7 +115,7 @@ Uprawnienia to stałe kody zdefiniowane w aplikacji. Role są zestawami uprawnie
 
 Katalog jest składany z manifestów włączonych modułów: rdzeń dostarcza `users.manage`, `roles.manage`, `audit.view`, `settings.manage` i `system.view`; moduł `documents` dostarcza `documents.*` oraz `categories.manage`. Uprawnień wyłączonego modułu nie ma w katalogu i są pomijane w rolach (zapisane przypisania zostają, nie są kasowane). Kody pozostają stałe w kodzie: moduł dodaje kody w swoim manifeście, admin nigdy ich nie wymyśla.
 
-**Uprawnienia wymagane** (ADR-025): manifest może zadeklarować, że kod wymaga w tej samej roli innego kodu. `documents.publish_any` i `documents.edit_any` wymagają `documents.read_drafts` (publikowanie czy archiwizowanie cudzych szkiców jest niemożliwe bez ich widzenia, a żaden z tych kodów sam szkiców nie pokazuje). Edytor ról pokazuje „wymaga: …” przy takim kodzie i odmawia zapisania roli bez wymaganego kodu („Uprawnienie X wymaga też Y.”). Role zapisane przed wprowadzeniem reguły nie są zmieniane automatycznie: lista ról oznacza je jako „niespójna”, a strona roli wymienia brakujące kody; dopóki nie zostaną poprawione, ich posiadacze po prostu nie widzą cudzych szkiców. Role domyślne spełniają wszystkie wymagania (test).
+**Uprawnienia wymagane** (ADR-025): manifest może zadeklarować, że kod wymaga w tej samej roli innego kodu. `documents.publish_any`, `documents.edit_any` i `documents.delete` wymagają `documents.read_drafts` (publikowanie czy archiwizowanie cudzych szkiców jest niemożliwe bez ich widzenia, a żaden z tych kodów sam szkiców nie pokazuje). Edytor ról pokazuje „wymaga: …” przy takim kodzie i odmawia zapisania roli bez wymaganego kodu („Uprawnienie X wymaga też Y.”). Role zapisane przed wprowadzeniem reguły nie są zmieniane automatycznie: lista ról oznacza je jako „niespójna”, a strona roli wymienia brakujące kody; dopóki nie zostaną poprawione, ich posiadacze po prostu nie widzą cudzych szkiców. Role domyślne spełniają wszystkie wymagania (test).
 
 ### Role domyślne
 
@@ -186,7 +186,51 @@ Przyciski na stronie dokumentu (zwykłe formularze z polem CSRF; działają bez 
 
 Dokument widoczny, ale brak uprawnienia: 403 z komunikatem. Jeśli stan zmienił się po wyświetleniu strony (ktoś inny wykonał akcję), akcja jest odrzucana kodem 409 „Stan dokumentu zmienił się w międzyczasie”. Publikacja nie zależy od przetwarzania: strona ostrzega, gdy treści nie można wyszukać albo tylko częściowo (przetwarzanie oczekuje, zakończyło się błędem albo „wymaga OCR”). Publikacja zapisuje opublikowaną wersję (bieżącą), czas i osobę; cofnięcie publikacji i przywrócenie je czyszczą; archiwizacja zachowuje opublikowaną wersję. Role domyślne: Publikujący publikuje, cofa publikację, archiwizuje i przywraca własne dokumenty; Admin wszystkie; Czytelnik żadnych.
 
-**Pobieranie** („Pobierz oryginał”, `/documents/<id>/download`): każdy, kto widzi dokument; opublikowana wersja dokumentów opublikowanych i zarchiwizowanych, najnowsza wersja szkiców. Odpowiedź ma zawsze `application/octet-stream` z `Content-Disposition: attachment` (przeglądarka zapisuje plik i nigdy nie wyświetla go w aplikacji), `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` i `Cache-Control: private, no-store`; bez pobierania częściowego (Range). Nazwa pliku to oczyszczona nazwa z wgrania (z rozszerzeniem wykrytego typu, jeśli było inne), wysyłana jako zamiennik ASCII (`Łódź` → `Lodz`) i jako dokładna nazwa w UTF-8. Podgląd w przeglądarce: Faza 5.
+**Pobieranie** („Pobierz oryginał”, `/documents/<id>/download`): każdy, kto widzi dokument; opublikowana wersja dokumentów opublikowanych i zarchiwizowanych, najnowsza wersja szkiców. Odpowiedź ma zawsze `application/octet-stream` z `Content-Disposition: attachment` (przeglądarka zapisuje plik i nigdy nie wyświetla go w aplikacji), `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` i `Cache-Control: private, no-store`; bez pobierania częściowego (Range). Nazwa pliku to oczyszczona nazwa z wgrania (z rozszerzeniem wykrytego typu, jeśli było inne), wysyłana jako zamiennik ASCII (`Łódź` → `Lodz`) i jako dokładna nazwa w UTF-8. **Podgląd** („Podgląd”, `/documents/<id>/versions/<vid>/preview`, tylko PDF, ADR-039): ta sama reguła co pobranie — każdy, kto widzi dokument, dostaje bieżącą wersję, pozostałe wersje tylko osoby widzące historię wersji; wszyscy inni 404. Obrazy stron (`…/preview/<n>`) to WebP z `Cache-Control: private, no-store`, `nosniff` i `CSP sandbox`. Otwarcie podglądu jest audytowane raz (`document.preview`); strony nie.
+
+**Wersje, tytuł i opis** (Faza 5, ADR-036):
+
+| Akcja | Własny dokument | Cudzy dokument |
+|---|---|---|
+| Wgraj nową wersję, Edytuj tytuł, opis i kategorie | `documents.upload` | `documents.edit_any` |
+| Opublikuj tę wersję (także przywrócenie starszej wersji) | `documents.publish` | `documents.publish_any` |
+| Historia wersji, pobranie dowolnej wersji | właściciel | `documents.read_drafts` |
+
+Pozostali widzą tylko opublikowaną wersję (numer i datę publikacji); pobranie albo wyodrębniony tekst innej wersji dają im 404.
+
+**Trwałe usuwanie i duplikaty** (Faza 5 etap C, ADR-038):
+
+| Akcja | Czytelnik | Publikujący | Admin | Potrzebny kod |
+|---|---|---|---|---|
+| „Usuń trwale…” (cały dokument), „Usuń…” (jedna wersja) | nie (403) | nie (403), nawet własnych dokumentów | tak | `documents.delete`, dokument widoczny |
+| … opublikowanej wersji opublikowanego dokumentu | — | — | z „Opublikuj w jej miejsce” albo po cofnięciu publikacji | dodatkowo prawo publikacji tego dokumentu |
+| „Administracja → Duplikaty”, „Zostaw zaznaczony, pozostałe zarchiwizuj” | nie (403) | nie (403) | tak | `documents.edit_any`; tylko dokumenty widoczne dla oglądającego |
+| Odnośnik „Usuń trwale…” w raporcie duplikatów | — | — | tak | `documents.delete` |
+
+Dokument niewidoczny dla usuwającego odpowiada dokładnie tak jak usunięty („Dokument nie istnieje (mógł zostać już usunięty)”), więc strony niczego nie zdradzają. Raport duplikatów nigdy nie pokazuje dokumentów spoza widoczności oglądającego (grupa, której pozostali członkowie są niewidoczni, nie jest pokazywana).
+
+Kategorie (ADR-037): każdy, kto widzi dokument, widzi jego kategorie. Strona administracyjna „Kategorie” wymaga tylko `categories.manage` (rola z samym tym kodem widzi „Administracja” z tą jedną stroną); nie pozwala przypisywać kategorii dokumentom. Faseta w wyszukiwaniu liczy tylko dokumenty, które użytkownik może znaleźć, więc nie zdradza cudzych szkiców.
+
+**Podsumowanie: domyślne role × akcje** (0.6.0, po etapach A–D Fazy 5; decydują kody, więc własna rola działa według swoich kodów; „nie” oznacza 403 albo 404, gdy dokument lub wersja nie są widoczne):
+
+| Akcja | Czytelnik | Publikujący, własny dokument | Publikujący, cudze | Administrator | Kod |
+|---|---|---|---|---|---|
+| Wyszukanie, otwarcie, pobranie, podgląd opublikowanego dokumentu (opublikowana wersja) | tak | tak | tak | tak | `documents.read` |
+| Widzenie i wyszukiwanie cudzych szkiców | nie (404) | — | nie (404) | tak | `documents.read_drafts` |
+| Widzenie zarchiwizowanych dokumentów | nie (404) | tak | nie (404) | tak | właściciel albo `documents.edit_any` |
+| Wgranie dokumentu | nie | tak | — | tak | `documents.upload` |
+| Nowa wersja; tytuł, opis, kategorie | nie | tak | nie | tak | `documents.upload` / `documents.edit_any` |
+| Publikacja, cofnięcie publikacji, publikacja wybranej wersji | nie | tak | nie | tak | `documents.publish` / `documents.publish_any` |
+| Archiwizacja, przywrócenie | nie | tak | nie | tak | `documents.publish` / `documents.edit_any` |
+| Historia wersji; pobranie i podgląd innych wersji | nie | tak | nie | tak | właściciel / `documents.read_drafts` |
+| Ponowne przetworzenie, uruchomienie lub anulowanie OCR | nie | tak | nie | tak | `documents.upload` / `documents.edit_any` |
+| Autor cudzych dokumentów | nie | — | nie | tak | `documents.read_drafts`, `publish_any` albo `edit_any` |
+| Trwałe usunięcie (wersji, dokumentu) | nie | nie | nie | tak | `documents.delete` |
+| Raport duplikatów, archiwizacja pozostałych kopii | nie | nie | nie | tak | `documents.edit_any` |
+| Zarządzanie kategoriami | nie | nie | nie | tak | `categories.manage` |
+| Użytkownicy, role, grupy AD, log audytowy, system | nie | nie | nie | tak | `users.manage`, `roles.manage`, `audit.view`, `system.view` |
+
+Pokryte przez `tests/integration/test_permission_matrix.py` i testy etapów (`test_versions.py`, `test_categories.py`, `test_deletion.py`, `test_previews.py`).
 
 ## Log audytowy
 
@@ -201,10 +245,11 @@ Akcje zapisywane od Fazy 1:
 | Role | `role.create`, `role.update` (`before`/`after`), `role.permissions_change` (`before`, `after`, `added`, `removed`), `role.delete` (`affected_users`) |
 | Mapowanie AD | `ad_map.create` (`verification`), `ad_map.delete` |
 | Audyt | `audit.export` (`filters`, `rows`, `truncated`) |
-| Dokumenty | `document.upload` (`version_id`, `sha256`, `size_bytes`, `kind`; bez nazwy pliku i treści), `document.reprocess` (`version_id`, `sha256`; wykonawca `cli` z wiersza poleceń), `document.ocr_request` (`version_id`, `pages`, `source`: `button`, `cli`, `cli_override` dla `--ignore-page-limit` albo `relevance` z `make relevance OCR=1` na stosie deweloperskim; automatyczne uruchomienie nie jest audytowane), `document.ocr_cancel` (`version_id`, `pages`), `document.publish`, `document.unpublish`, `document.archive`, `document.restore` (`version_id`, `from`, `to`), `document.download` (`version_id`; tylko po pozytywnym sprawdzeniu, odmowa nie jest zapisywana) |
+| Dokumenty | `document.upload` (`version_id`, `sha256`, `size_bytes`, `kind`, dla nowej wersji także `version_no`; bez nazwy pliku, notatki i treści), `document.reprocess` (`version_id`, `sha256`; wykonawca `cli` z wiersza poleceń), `document.ocr_request` (`version_id`, `pages`, `source`: `button`, `cli`, `cli_override` dla `--ignore-page-limit` albo `relevance` z `make relevance OCR=1` na stosie deweloperskim; automatyczne uruchomienie nie jest audytowane), `document.ocr_cancel` (`version_id`, `pages`), `document.publish`, `document.publish_version` (`version_id`, `previous_version_id`), `document.unpublish`, `document.archive`, `document.restore` (`version_id`, `from`, `to`), `document.metadata_change` (`fields`: `title`, `description`; nigdy wartości), `document.download` (`version_id`, `version_no`; tylko po pozytywnym sprawdzeniu, odmowa nie jest zapisywana), `document.preview` (`version_id`, `version_no`; raz na otwarcie podglądu, nie na stronę), `document.version_delete` (`version_id`, `version_no`, `reason`: `duplicate` albo `erasure`, `files`, `latest_version_id`, `published_version_id`), `document.delete` (`version_ids`, `version_nos`, `status`, `reason`, `files`); usunięcia nigdy nie zapisują tytułu, nazwy pliku ani notatki, a wpisy zostają po zniknięciu dokumentu |
+| Kategorie | `category.create` (`name`), `category.rename` (`before`, `after`), `category.delete` (`name`, `assignments`); `document.categories_change` (`added`, `removed`: identyfikatory kategorii; `source`: `page` albo `cli`, z wiersza poleceń aktor `cli`), bez nazw kategorii i tytułów |
 | Wiersz poleceń | `cli.create_admin`, `cli.reset_password`, `cli.unlock_login` (wykonawca `cli`) |
 
-Reset hasła z wiersza poleceń: `user.password_reset_cli` (`username`, `revoked_sessions`). Wyszukiwania nie są audytowane, a wyszukiwane frazy nigdy nie są zapisywane (ADR-025). Kolejne akcje dokumentów (`delete`, zmiany wersji) dojdą w Fazie 5.
+Reset hasła z wiersza poleceń: `user.password_reset_cli` (`username`, `revoked_sessions`). Wyszukiwania nie są audytowane, a wyszukiwane frazy nigdy nie są zapisywane (ADR-025). Archiwizacja z raportu duplikatów jest zapisywana jako `document.archive`, tak jak przycisk na stronie dokumentu.
 
 **Przeglądarka** `/admin/audit` (uprawnienie `audit.view`, menu „Dziennik audytu”): od najnowszych, 50 na stronę, filtry: zakres dat (dni lokalne, Europe/Warsaw), wykonawca (zawiera), akcja (dokładna nazwa albo prefiks zakończony kropką, np. `role.`), obiekt (typ lub identyfikator, zawiera). `details` jest pokazywane jako escapowane pary klucz–wartość (klucze zagnieżdżone jako `before.name`, listy po przecinku), nigdy jako surowy JSON.
 
@@ -224,6 +269,8 @@ Dane osobowe przetwarzane w Fazie 1 (jeszcze bez treści dokumentów):
 | Eksporty CSV | jak `audit_log` | wyjaśnianie incydentów | poza aplikacją: odpowiada osoba, która wyeksportowała |
 
 Kto ma dostęp: posiadacze `audit.view` (przeglądarka i eksport, oba audytowane) i `users.manage` (lista użytkowników); osoby z dostępem do powłoki serwera (baza, logi, backupy). Hasła użytkowników AD nigdy nie są zapisywane; hasło konta awaryjnego jest zapisane tylko jako hash Argon2id.
+
+Trwałe usunięcie (ADR-038) kasuje dane dokumentu z bazy i dysku od razu, ale nie z kopii zapasowych (przechowują je do rotacji, zobacz [deployment-operations.md](deployment-operations.md#backup)) i nie z dziennika audytu (tylko identyfikatory, numery wersji i powód).
 
 Propozycja retencji do potwierdzenia z działem prawnym / Inspektorem Ochrony Danych (IOD): **dziennik audytu 24 miesiące**, potem usuwany poleceniem serwisowym (Faza 6, razem z backupami; polecenie wyłączy wyzwalacz tylko na czas tego usunięcia i zapisze to w audycie). Sesje i liczniki w Redisie już wygasają, jak opisano. Podstawę prawną i klauzulę informacyjną dla pracowników ustala IOD.
 

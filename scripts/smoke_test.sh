@@ -11,6 +11,13 @@
 #      and a small text PDF and an image-only scan (OCR) and wait until the worker has
 #      processed them ("ready"; the scan's word is found by search, its text not logged), publish
 #      the TXT, find it through the search page, download it (content and safe headers),
+#      upload a second version of it (not searched until published), publish version 2 and
+#      wait until search finds only its text (search.refresh_document in the worker),
+#      create a category, assign it to the TXT, find it with the category filter and facet,
+#      the preview of the PDF (rendered by the worker, page image with private headers, one
+#      audit entry, no file name in the logs),
+#      upload version 3 and delete it permanently (404, file gone from the disk, one audit
+#      entry without title or file name, search-check clean, file name in no log),
 #      send a unique "search phrase" to the search page and in
 #      the query string, Referer and HX-Current-URL and require that it appears in no
 #      container log (proxy, app, worker, db; ADR-025), log out
@@ -276,6 +283,33 @@ out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(o
 open(sys.argv[1], "wb").write(out)
 PY
 upload_and_wait "$SAMPLE_PDF" smoke.pdf application/pdf
+PDF_DOC="$LAST_DOC"
+
+echo "==> Page preview of the PDF (ADR-039): rendered by the worker, served with private headers"
+PREVIEW=""
+for _ in $(seq 60); do
+    PREVIEW="$(curl -sk -c "$JAR" -b "$JAR" "$BASE$PDF_DOC" | sed -n 's|.*href="\(/documents/[0-9a-f-]*/versions/[0-9a-f-]*/preview\)".*|\1|p' | head -n 1)"
+    [ -n "$PREVIEW" ] && break
+    sleep 2
+done
+[ -n "$PREVIEW" ] || { echo "FAILED: the preview of the PDF is not ready after 2 minutes"; exit 1; }
+expect "preview page" 200 "$(status "$BASE$PREVIEW")"
+expect "next preview page (navigation, not audited)" 200 "$(status "$BASE$PREVIEW?page=1")"
+IMAGE_HEADERS="$(mktemp)"
+IMAGE="$(mktemp)"
+expect "preview image of page 1" 200 "$(curl -sk -c "$JAR" -b "$JAR" -D "$IMAGE_HEADERS" -o "$IMAGE" -w '%{http_code}' "$BASE$PREVIEW/1")"
+for wanted in "content-type: image/webp" "cache-control: private, no-store" "x-content-type-options: nosniff"; do
+    tr -d '\r' < "$IMAGE_HEADERS" | grep -i "^$wanted\$" >/dev/null || { echo "FAILED: preview header missing: $wanted"; exit 1; }
+done
+[ "$(head -c 4 "$IMAGE")" = "RIFF" ] || { echo "FAILED: the preview page is not a WebP image"; exit 1; }
+expect "preview page beyond the last" 404 "$(status "$BASE$PREVIEW/99")"
+rm -f "$IMAGE_HEADERS" "$IMAGE"
+OPENED="$(compose exec -T db psql -U postgres -d "${APP_DB_NAME:-baza_wiedzy}" -tAc "SELECT count(*) FROM audit_log WHERE action = 'document.preview' AND entity_id = '${PDF_DOC#/documents/}'" | tr -d '[:space:]')"
+[ "$OPENED" = "1" ] || { echo "FAILED: expected one audit entry document.preview, found $OPENED"; exit 1; }
+if compose logs --no-color proxy app worker 2>&1 | grep -F "smoke.pdf" >/dev/null; then
+    echo "FAILED: the file name of the PDF appears in a container log"; exit 1
+fi
+echo "    headers private, no-store, nosniff; one document.preview in the audit; no file name in logs"
 
 echo "==> OCR: a scanned PDF (image only, made in the worker image) is recognised"
 SAMPLE_SCAN="$(mktemp)"
@@ -444,6 +478,139 @@ for query in "urz%C4%85dzenie" "spoldzielni"; do
 done
 rm -f "$SAMPLE_TXT" "$SAMPLE_PDF" "$DOWNLOAD"
 
+echo "==> New version of the published TXT: readers keep version 1 until version 2 is published"
+SAMPLE_V2="$(mktemp)"
+printf 'Protokół odbioru klimatyzatorów w magazynie numer dwa.\n' > "$SAMPLE_V2"
+# The CSRF token must be the first multipart field (curl keeps the order of -F).
+expect "upload version 2" 303 "$(status -X POST "$BASE$TXT_DOC/versions" \
+    -F "csrf_token=$(token "$TXT_DOC")" -F "note=smoke" -F "file=@$SAMPLE_V2;filename=v2.txt;type=text/plain")"
+rm -f "$SAMPLE_V2"
+V2=""
+for _ in $(seq 60); do
+    fragment="$(curl -sk -c "$JAR" -b "$JAR" -H "HX-Request: true" "$BASE$TXT_DOC/status")"
+    case "$fragment" in
+        *badge-done*) V2="$(printf '%s' "$fragment" | sed -n 's|.*/ingestion/versions/\([0-9a-f-]*\)/parts.*|\1|p' | head -n 1)"; break ;;
+        *badge-failed*) echo "FAILED: version 2 was not processed"; exit 1 ;;
+    esac
+    sleep 2
+done
+[ -n "$V2" ] || { echo "FAILED: version 2 is not \"ready\""; exit 1; }
+search_has() {  # search_has <query> -> 0 when the TXT document is in the results
+    case "$(curl -sk -c "$JAR" -b "$JAR" "$BASE/search?q=$1")" in
+        *"href=\"$TXT_DOC\""*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+search_has spoldzielni || { echo "FAILED: the published version 1 is no longer found"; exit 1; }
+search_has klimatyzator && { echo "FAILED: the unpublished version 2 is found"; exit 1; }
+echo "    version 2 ready, not yet searched; version 1 still found"
+expect "publish version 2" 303 "$(status -X POST "$BASE$TXT_DOC/lifecycle" \
+    --data-urlencode action=publish_version --data-urlencode expected=published \
+    --data-urlencode "version=$V2" --data-urlencode "csrf_token=$(token "$TXT_DOC")")"
+switched=""
+for _ in $(seq 30); do  # the worker re-indexes the document (search.refresh_document)
+    if search_has klimatyzator && ! search_has spoldzielni; then switched=yes; break; fi
+    sleep 2
+done
+if [ -z "$switched" ]; then
+    echo "FAILED: after publishing version 2 search does not show it alone; index state:"
+    compose exec -T app baza-wiedzy search-check || true
+    exit 1
+fi
+echo "    search: version 2 found, version 1 no longer"
+if compose exec -T app baza-wiedzy search-check >/dev/null 2>&1; then
+    echo "    search-check: index consistent"
+else
+    echo "FAILED: search-check reports differences after publishing version 2:"
+    compose exec -T app baza-wiedzy search-check || true
+    exit 1
+fi
+
+echo "==> Category: created in the admin panel, assigned to the TXT, search filter and facet"
+expect "create a category" 303 "$(status -X POST "$BASE/admin/categories" \
+    --data-urlencode "name=Smoke Kategoria" --data-urlencode "csrf_token=$(token /admin/categories)")"
+expect "the same name in other letters" 422 "$(status -X POST "$BASE/admin/categories" \
+    --data-urlencode "name=SMOKE kategória" --data-urlencode "csrf_token=$(token /admin/categories)")"
+CATEGORY="$(curl -sk -c "$JAR" -b "$JAR" "$BASE/admin/categories" \
+    | sed -n 's/.*id="name-\([0-9a-f-]\{36\}\)".*value="Smoke Kategoria".*/\1/p' | head -n 1)"
+[ -n "$CATEGORY" ] || { echo "FAILED: the new category is not listed"; exit 1; }
+TITLE="$(curl -sk -c "$JAR" -b "$JAR" "$BASE$TXT_DOC" | sed -n 's/.*name="title"[^>]* value="\([^"]*\)".*/\1/p' | head -n 1)"
+[ -n "$TITLE" ] || { echo "FAILED: no title field on the document page"; exit 1; }
+expect "assign the category" 303 "$(status -X POST "$BASE$TXT_DOC/metadata" \
+    --data-urlencode "title=$TITLE" --data-urlencode categories_form=1 \
+    --data-urlencode "category=$CATEGORY" --data-urlencode "csrf_token=$(token "$TXT_DOC")")"
+page="$(curl -sk -c "$JAR" -b "$JAR" "$BASE/search?q=klimatyzator&category=$CATEGORY")"
+case "$page" in
+    *"href=\"$TXT_DOC\""*"badge-category\">Smoke Kategoria"*) echo "    filter by the category: found, labelled" ;;
+    *) echo "FAILED: the category filter does not find the TXT with its label"; exit 1 ;;
+esac
+case "$page" in
+    *'class="facet"'*"Smoke Kategoria (1)"*) echo "    facet: Smoke Kategoria (1)" ;;
+    *) echo "FAILED: the facet does not count the category"; exit 1 ;;
+esac
+case "$(curl -sk -c "$JAR" -b "$JAR" "$BASE/search?q=klimatyzator&category=none")" in
+    *"href=\"$TXT_DOC\""*) echo "FAILED: \"without a category\" finds the TXT"; exit 1 ;;
+    *) echo "    filter \"without a category\": TXT not found (correct)" ;;
+esac
+
+echo "==> Hard deletion of a version (ADR-038): 404, file gone, index consistent, no names in logs/audit"
+DEL_NAME="smoke-usun-$(python3 -c 'import secrets; print(secrets.token_hex(6))').txt"
+SAMPLE_V3="$(mktemp)"
+printf 'Notatka do usuniecia, wersja trzecia.\n' > "$SAMPLE_V3"
+expect "upload version 3" 303 "$(status -X POST "$BASE$TXT_DOC/versions" \
+    -F "csrf_token=$(token "$TXT_DOC")" -F "note=smoke" -F "file=@$SAMPLE_V3;filename=$DEL_NAME;type=text/plain")"
+rm -f "$SAMPLE_V3"
+V3=""
+for _ in $(seq 60); do
+    fragment="$(curl -sk -c "$JAR" -b "$JAR" -H "HX-Request: true" "$BASE$TXT_DOC/status")"
+    case "$fragment" in
+        *badge-done*) V3="$(printf '%s' "$fragment" | sed -n 's|.*/ingestion/versions/\([0-9a-f-]*\)/parts.*|\1|p' | head -n 1)" ;;
+        *badge-failed*) echo "FAILED: version 3 was not processed"; exit 1 ;;
+    esac
+    [ -n "$V3" ] && [ "$V3" != "$V2" ] && break
+    V3=""
+    sleep 2
+done
+[ -n "$V3" ] || { echo "FAILED: version 3 is not \"ready\""; exit 1; }
+psql_app() { compose exec -T db psql -U postgres -d "${APP_DB_NAME:-baza_wiedzy}" -tAc "$1"; }
+KEY="$(psql_app "SELECT storage_key FROM doc_versions WHERE id = '$V3'" | tr -d '[:space:]')"
+FILE="/data/storage/originals/$(printf '%s' "$KEY" | cut -c1-2)/$(printf '%s' "$KEY" | cut -c3-4)/$KEY"
+compose exec -T app test -f "$FILE" || { echo "FAILED: the file of version 3 is not where expected"; exit 1; }
+expect "download version 3" 200 "$(status "$BASE$TXT_DOC/versions/$V3/download")"
+expect "deletion page" 200 "$(status "$BASE$TXT_DOC/versions/$V3/delete")"
+expect "wrong confirmation" 422 "$(status -X POST "$BASE$TXT_DOC/versions/$V3/delete" \
+    --data-urlencode confirm=2 --data-urlencode reason=erasure \
+    --data-urlencode "csrf_token=$(token "$TXT_DOC/versions/$V3/delete")")"
+expect "delete version 3" 303 "$(status -X POST "$BASE$TXT_DOC/versions/$V3/delete" \
+    --data-urlencode confirm=3 --data-urlencode reason=erasure \
+    --data-urlencode "csrf_token=$(token "$TXT_DOC/versions/$V3/delete")")"
+expect "delete version 3 again (double click)" 303 "$(status -X POST "$BASE$TXT_DOC/versions/$V3/delete" \
+    --data-urlencode confirm=3 --data-urlencode reason=erasure \
+    --data-urlencode "csrf_token=$(token "$TXT_DOC")")"
+expect "download of the deleted version" 404 "$(status "$BASE$TXT_DOC/versions/$V3/download")"
+if compose exec -T app test -e "$FILE"; then echo "FAILED: the file of the deleted version is still on disk"; exit 1; fi
+echo "    file of version 3 removed from the disk"
+[ "$(psql_app "SELECT count(*) FROM doc_file_deletions")" = "0" ] \
+    || { echo "FAILED: a file deletion is still pending"; exit 1; }
+[ "$(psql_app "SELECT count(*) FROM audit_log WHERE action = 'document.version_delete' AND details->>'version_id' = '$V3'")" = "1" ] \
+    || { echo "FAILED: not exactly one audit entry document.version_delete"; exit 1; }
+if psql_app "SELECT details::text FROM audit_log WHERE entity_id = '${TXT_DOC#/documents/}'" | grep -iF -e "smoke-usun" -e "$TITLE" -e "smoke Lodz" -e "Łódź" >/dev/null; then
+    echo "FAILED: the audit log of the document contains a title or a file name"; exit 1
+fi
+echo "    audit: one document.version_delete, no title or file name"
+if compose exec -T app baza-wiedzy search-check >/dev/null 2>&1; then
+    echo "    search-check: index consistent after the deletion"
+else
+    echo "FAILED: search-check reports differences after the deletion:"
+    compose exec -T app baza-wiedzy search-check || true
+    exit 1
+fi
+search_has klimatyzator || { echo "FAILED: the published version 2 is no longer found"; exit 1; }
+if compose logs --no-color proxy app worker ocr-worker db 2>&1 | grep "$DEL_NAME" >/dev/null; then
+    echo "FAILED: the file name of the deleted version appears in a container log"; exit 1
+fi
+echo "    logs: no file name of the deleted version"
+
 echo "==> Search phrases never reach a log (query string, Referer, HX-Current-URL, redirects)"
 PHRASE="tajnafraza$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
 status -H "Referer: $BASE/search?q=$PHRASE" -H "HX-Current-URL: $BASE/search?q=$PHRASE" \
@@ -477,5 +644,5 @@ echo "    proxy, app, worker, ocr-worker, db logs: no search phrase; proxy log: 
 expect "logout" 303 "$(status -X POST "$BASE/logout" --data-urlencode "csrf_token=$(token /)")"
 expect "admin panel after logout" 303 "$(status "$BASE/admin/users")"
 rm -f "$JAR"
-echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, no search phrase in logs, logout"
+echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, category filter and facet, hard deletion of a version, PDF preview, no search phrase in logs, logout"
 exit 0

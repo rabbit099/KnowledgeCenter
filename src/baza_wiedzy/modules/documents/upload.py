@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from baza_wiedzy.core.audit.service import Actor, record
 from baza_wiedzy.core.web.i18n import N_
-from baza_wiedzy.modules.documents import filenames, filetypes
+from baza_wiedzy.modules.documents import filenames, filetypes, previews
 from baza_wiedzy.modules.documents.filetypes import UnsupportedFile
 from baza_wiedzy.modules.documents.models import Document, Version
 from baza_wiedzy.modules.documents.storage import LocalStorage
@@ -88,6 +88,7 @@ def create(
     raw_filename: str,
     title: str,
     ip: str | None,
+    preview_auto: bool = False,
 ) -> Uploaded:
     """Validate by content, store and create the rows (the caller commits)."""
     filename, kind = check(received, raw_filename)
@@ -113,6 +114,7 @@ def create(
         sha256=received.sha256,
         storage_key=key,
         uploaded_by=actor.user_id,
+        preview_status=previews.initial_status(kind, preview_auto),
     )
     db.add(version)
     db.flush()

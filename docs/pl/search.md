@@ -1,6 +1,6 @@
 # Wyszukiwanie
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-07
+> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
 
 Wyszukiwanie to pełnotekstowe wyszukiwanie PostgreSQL (FTS), a nie OCR. OCR tylko zamienia zeskanowane strony na tekst; potem każdy dokument jest przeszukiwany tak samo.
 
@@ -34,6 +34,8 @@ Podział na kawałki utrzymuje każdy tsvector poniżej limitu 1 MB PostgreSQL: 
 `srch_documents` ma jeden wiersz na wersję z metadanymi dopasowywanymi osobno: tytuł i temat maila (waga A), nazwa pliku z separatorami zamienionymi na spacje, nadawca i odbiorcy (waga B), w tych samych trzech konfiguracjach, oraz `meta_fold` (małe litery, bez znaków) z indeksem trigramowym do dopasowań przybliżonych.
 
 Moduł `search` jest właścicielem swojego indeksu; tekst należy do `ingestion` (`ing_parts`, ADR-020), metadane do `documents`. Po zdarzeniu `document.version.extracted` (tylko identyfikatory, dostarczane co najmniej raz przez outbox ingestion) `search` czyta części przez `ingestion.services.api.parts_of` i metadane przez `documents.services.api.index_metadata` i zastępuje wszystkie wiersze tej wersji w jednej transakcji pod blokadą doradczą, więc powtórzenie zdarzenia jest nieszkodliwe. Części bez tekstu (zeskanowana strona przed OCR) są pomijane. Start workera indeksuje każdą wyodrębnioną wersję, która nie ma wierszy (nowa instalacja, utracone zdarzenie). Wiersze są per wersja; to, która wersja jest przeszukiwana (opublikowana albo najnowsza szkicu), decyduje `documents.services.api.search_scope`, więc publikacja, cofnięcie publikacji, archiwizacja i przywrócenie działają od razu bez reindeksu, a Faza 5 może dodać wersje bez przebudowy indeksu. Po OCR (Faza 4) ingestion zapisze części ponownie i ponownie zapisze zdarzenie, a search zastąpi wiersze.
+
+**Wersje** (ADR-036): indeksowana jest tylko najnowsza i opublikowana wersja każdego dokumentu (najwyżej dwie na dokument). Szkic jest przeszukiwany w najnowszej wersji, dokument opublikowany albo zarchiwizowany w opublikowanej (`search_scope` wybiera ją w SQL), więc nową wersję czekającą na publikację znajdują tylko osoby widzące historię, nigdy czytelnicy. Po publikacji (także starszej wersji) albo edycji tytułu worker indeksuje dokument ponownie (`search.refresh_document`): starsza wersja jest indeksowana ponownie z `ing_parts`, bez nowej ekstrakcji; wiersze wersji, które przestały być indeksowalne, są usuwane. Usuwanie decyduje we własnej instrukcji SQL, więc nigdy nie usuwa wierszy wersji opublikowanej albo wgranej w międzyczasie. Opis dokumentu nie jest indeksowany.
 
 ## Przetwarzanie zapytania
 
@@ -101,7 +103,7 @@ Reguła widoczności należy do modułu `documents`: `documents.services.api` ud
 
 ## Filtry i paginacja
 
-Filtry (wszystkie w adresie URL zwykłego formularza GET, stosowane w SQL `search_scope`): typ pliku (PDF, Word = DOC/DOCX, e-mail = EML/MSG, tekst = TXT), język pasującej części (`pl`, `en`, `unknown`; dopasowania tylko po metadanych są pomijane, gdy wybrano język), autor (właściciel dokumentu), data od/do (dni lokalne, Europe/Warsaw; mail: data wysłania, pozostałe: data wgrania), „Pokaż zarchiwizowane” (tylko dla użytkowników, którzy mogą widzieć zarchiwizowane). Kategorie w Fazie 5. Sortowanie: trafność albo data. Strony: `SEARCH_PAGE_SIZE` (20) wyników, numerowane linki, najwyżej `SEARCH_MAX_PAGES` (50); liczba znalezionych dokumentów jest dokładna (`count(*) OVER ()`, bez dodatkowego kosztu, bo ranking i tak czyta każde dopasowanie).
+Filtry (wszystkie w adresie URL zwykłego formularza GET, stosowane w SQL `search_scope`): typ pliku (PDF, Word = DOC/DOCX, e-mail = EML/MSG, tekst = TXT), język pasującej części (`pl`, `en`, `unknown`; dopasowania tylko po metadanych są pomijane, gdy wybrano język), autor (właściciel dokumentu), data od/do (dni lokalne, Europe/Warsaw; mail: data wysłania, pozostałe: data wgrania), „Pokaż zarchiwizowane” (tylko dla użytkowników, którzy mogą widzieć zarchiwizowane). Kategoria (ADR-037): dowolna z wybranych kategorii (OR, `EXISTS` na `doc_document_categories`) albo „bez kategorii” (działa tylko, gdy nie wybrano żadnej kategorii); kategorii nie ma w indeksie, więc przypisanie albo zmiana nazwy nie wymaga reindeksacji. Faseta: jeden obiekt JSON na wyszukiwanie, liczony w tym samym zapytaniu z tych samych pasujących dokumentów (widoczność, zapytanie, wykluczenia, filtry), więc jej liczby obejmują tylko to, co użytkownik może znaleźć, ze wszystkich stron. Sortowanie: trafność albo data. Strony: `SEARCH_PAGE_SIZE` (20) wyników, numerowane linki, najwyżej `SEARCH_MAX_PAGES` (50); liczba znalezionych dokumentów jest dokładna (`count(*) OVER ()`, bez dodatkowego kosztu, bo ranking i tak czyta każde dopasowanie).
 
 ## Limity i prywatność
 
@@ -189,12 +191,14 @@ Kolumny `tsv_*` są generowane z `text_content` i `ident_terms`. Polecenia (`doc
 
 | Polecenie | Kiedy | Oczekiwany wynik |
 |---|---|---|
-| `search-check` | w każdej chwili; po aktualizacji; gdy dokument nie jest znajdowany | `Extracted versions: N`, liczby `not indexed`, `different number of parts`, `indexed but no longer extracted` (tylko identyfikatory), potem `Search index OK.` (kod 0) albo podpowiedź reindeksu (kod 1) |
+| `search-check` | w każdej chwili; po aktualizacji; gdy dokument nie jest znajdowany | `Extracted versions: N`, liczby `not indexed`, `different number of parts`, `indexed but no longer extracted or an older version`, `title or description changed after indexing` (tylko identyfikatory), potem `Search index OK.` (kod 0) albo podpowiedź reindeksu (kod 1) |
 | `reindex-search --missing` | `search-check` zgłosił różnice | `Indexed N version(s); removed M orphaned; took T s.` |
 | `reindex-search --all` | po zmianie słownika, listy stop words, konfiguracji albo reguł identyfikatorów | ta sama linia; przepisuje każdy wiersz (co przelicza kolumny generowane), potem `REINDEX` obu tabel |
 | `reindex-search --document ID` / `--version ID` | jeden dokument | ta sama linia |
 
 Start workera sam wykonuje część `--missing` (linia logu `search: indexed N version(s) missing from the index`). Po pierwszym prawdziwym uruchomieniu zapisz tu czas `--all` dla bieżącej ilości danych.
+
+Po edycji tytułu albo opisu `search-check` pokazuje dokument w `title or description changed after indexing`, dopóki worker go nie zaindeksuje (sekundy); jeśli zostaje tam dłużej, komunikat zginął: naprawia to `reindex-search --missing` (albo restart workera). Wiersze starszych wersji (`indexed but no longer extracted or an older version`) są usuwane tak samo.
 
 ## Testy wzorcowe (golden)
 

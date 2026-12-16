@@ -64,3 +64,34 @@ def enqueue_ocr(settings: Settings, *, count: int = 1) -> None:
     """One message per queued version; each starts the next one (smallest first)."""
     for _ in range(count):
         ocr_next.send_with_options(args=(), time_limit=(settings.ocr_timeout_seconds + 300) * 1000)
+
+
+# Page previews of PDF versions (Phase 5 stage D, ADR-039): own queue "preview", consumed by
+# the `worker` processes after extraction and search (priority: Dramatiq runs the prefetched
+# message with the lowest value first; extraction is 0, search -10). Rendering is bounded by
+# PREVIEW_TIMEOUT_SECONDS, so a preview never holds a process for long.
+PREVIEW_QUEUE = "preview"
+PREVIEW_PRIORITY = 10
+
+
+@dramatiq.actor(
+    actor_name="ingestion.render_preview",
+    queue_name=PREVIEW_QUEUE,
+    priority=PREVIEW_PRIORITY,
+    max_retries=0,
+)
+def render_preview(version_id: str) -> None:
+    from baza_wiedzy.core import runtime
+    from baza_wiedzy.modules.ingestion.preview import render
+
+    try:
+        render(runtime.current(), uuid.UUID(version_id))
+    except Exception as exc:
+        # The version stays "pending"; the worker start enqueues it again.
+        log.error("preview: attempt aborted: version=%s error=%s", version_id, type(exc).__name__)
+
+
+def enqueue_preview(version_id: uuid.UUID | str, settings: Settings) -> None:
+    render_preview.send_with_options(
+        args=(str(version_id),), time_limit=(settings.preview_timeout_seconds + 60) * 1000
+    )

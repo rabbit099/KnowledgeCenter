@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from baza_wiedzy.core.audit.service import Actor, record
@@ -24,6 +24,7 @@ __all__ = [
     "cancel_ocr",
     "count_scanned_pages",
     "extracted_version_ids",
+    "extracted_version_ids_select",
     "notes_of",
     "parts_of",
     "request_ocr",
@@ -74,6 +75,12 @@ def notes_of(db: Session, version_id: uuid.UUID) -> list[dict[str, Any]]:
 
 def extracted_version_ids(db: Session) -> list[uuid.UUID]:
     return list(db.scalars(select(Result.version_id).order_by(Result.finished_at)))
+
+
+def extracted_version_ids_select() -> Select[Any]:
+    """SQL: ids of the versions with an extraction result (for statements of search that must
+    decide on the state at the moment they run)."""
+    return select(Result.version_id)
 
 
 def text_part_counts(

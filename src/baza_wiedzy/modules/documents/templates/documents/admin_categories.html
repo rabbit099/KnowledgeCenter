@@ -1,0 +1,36 @@
+{% extends "admin/base.html" %}
+{% from "admin/_macros.html" import csrf with context %}
+{% block admin %}
+<h1>{{ _("Categories") }}</h1>
+{% set messages = {"created": _("Created."), "saved": _("Saved."), "deleted": _("Deleted."), "unchanged": _("Nothing changed.")} %}
+{% if done in messages %}<p class="ok" role="status">{{ messages[done] }}</p>{% endif %}
+{% if error %}<p class="fail" role="alert">{{ _(error.message, **error.params) }}</p>{% endif %}
+<p class="muted">{{ _('A flat list; a document may have several categories. Letter case and Polish characters do not make a name different ("Umowy" = "umowy", "Łódź" = "Lodz"). Readers see the categories on the document page and in search results.') }}</p>
+<form method="post" action="/admin/categories" class="inline-form">
+  {{ csrf() }}
+  <label>{{ _("New category") }} <input type="text" name="name" maxlength="{{ max_name }}" required value="{{ typed if error and editing is none else '' }}"></label>
+  <button type="submit">{{ _("Add") }}</button>
+</form>
+<table class="grid">
+  <thead><tr><th>{{ _("Name") }}</th><th>{{ _("Documents") }}</th><th>{{ _("Actions") }}</th></tr></thead>
+  <tbody>
+  {% for c in categories %}
+    <tr>
+      <td>
+        <form method="post" action="/admin/categories/{{ c.id }}" class="inline-form">
+          {{ csrf() }}
+          <label class="visually-hidden" for="name-{{ c.id }}">{{ _("Name") }}</label>
+          <input id="name-{{ c.id }}" type="text" name="name" maxlength="{{ max_name }}" required value="{{ typed if editing == c.id else c.name }}">
+          <button type="submit" class="secondary">{{ _("Rename") }}</button>
+        </form>
+      </td>
+      <td>{{ counts.get(c.id, 0) }}</td>
+      <td><a href="/admin/categories/{{ c.id }}/delete">{{ _("Delete") }}</a></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="3">{{ _("No categories yet.") }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="muted">{{ _("Bulk assignment for an import: baza-wiedzy categories assign (see the operations guide).") }}</p>
+{% endblock %}

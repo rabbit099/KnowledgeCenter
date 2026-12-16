@@ -1,6 +1,6 @@
 # Baza Wiedzy — Documentation (English)
 
-> Applies to: v0.5.1 · Last reviewed: 2026-12-07
+> Applies to: v0.6.0 · Last reviewed: 2026-12-16
 
 Baza Wiedzy ("Knowledge Base", working name) is an internal web application. People upload documents (PDF, DOCX, DOC, TXT, EML, MSG); the system reads their text (OCR for scans) and finds documents containing a typed phrase. It runs in Docker on a Linux server.
 
@@ -71,18 +71,20 @@ Tick items when they are finished and documented.
 - [x] Label "tekst z OCR" in search results and ranking × 0.9 for OCR text; measurements (`make perf-ocr`, fast vs `tessdata_best`, `--deskew`); golden search tests on defective scans; `make relevance` waits for OCR (stage C, ADR-034)
 
 ### Phase 5 — Document lifecycle
-- [ ] Versions, publishing a chosen version (draft / published / archived: Phase 3)
-- [ ] Categories, and the category filter in search
-- [ ] Preview in the browser (stretch goal; ADR-025: separate origin or a careful CSP assessment)
-- [ ] Editing the title or metadata reindexes `srch_documents` of the version (an event or a call through `search`)
-- [ ] Remove index rows of versions that are neither the latest nor the published one
-- [ ] Duplicate handling
+- [x] Versions, publishing a chosen version (draft / published / archived: Phase 3)
+- [x] Categories, and the category filter in search
+- [x] Preview in the browser: PDF pages as server-rendered images (stage D, ADR-039)
+- [x] Editing the title or metadata reindexes `srch_documents` of the version (an event or a call through `search`)
+- [x] Remove index rows of versions that are neither the latest nor the published one
+- [x] Duplicate handling and permanent deletion of versions and documents (stage C, ADR-038)
 
 ### Phase 6 — Operations
 - [ ] Release workflow (tags → GHCR)
 - [ ] `update.sh`, `rollback.sh`
 - [ ] `backup.sh`, `restore.sh`, restore test procedure
 - [ ] `update.sh`, `backup.sh`, `restore.sh` cover `ocr-worker` (stopped during migrations and restore) and `/data/storage/.batches/` (in the files backup), as described in deployment-operations.md since 0.5.0
+- [ ] `update.sh` recreates `worker` (and `ocr-worker`) together with `app`, so that `/ready` does not report `no heartbeat for queue preview` (or `search`) after an update with a new worker command (0.6.0)
+- [ ] Import of older documents: run with `PREVIEW_AUTO=false`, then fill in the previews with `baza-wiedzy previews --missing` (ADR-039)
 - [ ] Operator guide complete
 
 ### Phase 7 — Hardening and acceptance
@@ -98,5 +100,6 @@ Tick items when they are finished and documented.
 - [ ] Search relevance in OCR text with the owner's own scans (`make relevance … OCR=1`, locally); decide again on `tessdata_best` and the rotation threshold if words are missed (ADR-034)
 - [ ] On the server after the update to 0.5.0: `baza-wiedzy ocr --pending [--max-pages 30]` for scans from before 0.5.0; check OCR speed on the server CPU (`docker compose logs ocr-worker`, `seconds=` per document)
 - [ ] Evaluate (backlog): typo correction in the text (vocabulary from `ts_stat` + trigrams); failed versions findable by title (a dictionary without diacritics was evaluated and rejected, ADR-028)
+- [ ] Spike (backlog): PDF with a text layer without Ghostscript (a searchable PDF as a derived file, deferred in ADR-040; ADR-031 keeps text only; Ghostscript, AGPL, comes back only by the owner's decision)
 - [ ] Search under concurrency: fewer relations per statement or PostgreSQL 18, if more than ~10 searches/s are needed (ADR-028); memory settings before 100,000 documents
 - [ ] Delete or shorten old proxy logs from before 0.4.0 if they may contain CSRF tokens (changelog 0.4.0, Security)
