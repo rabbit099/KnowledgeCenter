@@ -116,7 +116,7 @@ Na serwerze z większą pamięcią podnieś najpierw `OCR_MEMORY_LIMIT` (duże s
 - Co działa na serwerze: `docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' <obraz>`.
 - Bezpieczeństwo workflow: akcje są przypięte do SHA commitów; domyślny token ma tylko odczyt (`contents: read`), wyłącznie zadanie publikacji w `release.yml` dostaje `packages: write`; CI nie używa sekretów, więc pull requesty z forków nie mają czego wykraść.
 
-CI (`.github/workflows/ci.yml`, przy pushu na `main` i przy pull requestach) uruchamia trzy zadania: `quality` (`make lint`: ruff, mypy, import-linter; `make test`; `make docs-check`), `integration` (`make test-db`: PostgreSQL z obrazu projektu i Redis) oraz `images` (`make smoke`: buduje cztery obrazy dla `linux/amd64`, uruchamia `docker-compose.yml`, migruje, wymaga, żeby `/ready` zwrócił 5 × `ok`, potem tworzy admina awaryjnego i sprawdza przez proxy: złe hasło 401, logowanie, panel admina i dziennik audytu 200, wylogowanie). Przed pushem uruchom to samo lokalnie.
+CI (`.github/workflows/ci.yml`, przy pushu na `main` i przy pull requestach) uruchamia trzy zadania: `quality` (`make lint`: ruff, mypy, import-linter; `make test`; `make docs-check`), `integration` (`make test-db`: PostgreSQL z obrazu projektu i Redis) oraz `images` (`make smoke`: buduje cztery obrazy dla `linux/amd64`, uruchamia `docker-compose.yml`, migruje, wymaga, żeby `/ready` zwrócił 5 × `ok`, potem tworzy admina awaryjnego i sprawdza przez proxy: złe hasło 401, logowanie, panel admina i dziennik audytu 200, wylogowanie; oraz wykonuje, weryfikuje i celowo psuje kopię swoich syntetycznych danych, ADR-041). `quality` i `images` najpierw instalują `age` z pakietu Ubuntu; `make test` uruchamia testy skryptu kopii w `tests/ops` (pomijane bez `age`). Przed pushem uruchom to samo lokalnie.
 
 ## Aktualizacja
 
@@ -184,33 +184,130 @@ Dotyczy to każdej zmiany polskiego słownika, listy stop words, konfiguracji wy
 
 ## Backup
 
-`scripts/backup.sh` (Faza 6) tworzy `/srv/baza-wiedzy/backups/RRRR-MM-DD_GGMMSS/` zawierający:
-- `db.dump` — `docker compose exec -T db pg_dump -Fc -U postgres <APP_DB_NAME>` (spójny zrzut przy działającej aplikacji)
-- `storage.tar` — wolumen `storage` (oryginały oraz `.batches/`: wyniki wgrań i pliki wstrzymane jako możliwe duplikaty najwyżej przez `UPLOAD_BATCH_HOURS`; `.incoming/` i `.work/` zawierają tylko niedokończoną pracę i można je pominąć; `derived/` zawiera podglądy stron, które `baza-wiedzy previews --missing` może wyrenderować ponownie, więc można go pominąć, żeby oszczędzić miejsce), czytany przez krótko żyjący kontener: `docker run --rm -v baza-wiedzy_storage:/data/storage:ro -v "$BACKUP_DIR":/backup <obraz app> tar -C /data -cf /backup/storage.tar storage`
-- `env.backup` — kopia `.env` (zawiera sekrety; zabezpiecz miejsce backupu)
-- `SHA256SUMS`
+`scripts/backup.sh` (Faza 6 etap A, ADR-041) działa na hoście, obok `docker-compose.yml`, w czasie normalnej pracy aplikacji. Każde uruchomienie tworzy `BACKUP_DIR/RRRR-MM-DD_GGMMSS/` (UTC):
+- `db.dump.age` — `pg_dump -Fc` bazy aplikacji (jedna spójna migawka), szyfrowany przez age w locie: niezaszyfrowany dump nigdy nie trafia na dysk.
+- `files.tar.age` — plik oryginału każdej wersji **z tego dumpa** oraz `/data/storage/.batches/` (wyniki wgrywania i pliki wstrzymane jako możliwe duplikaty przez najwyżej `UPLOAD_BATCH_HOURS`), szyfrowane tak samo. Lista plików jest czytana z samego dumpa, więc archiwum dokładnie odpowiada bazie. Bez: `derived/` (podglądy stron: `baza-wiedzy previews --missing` renderuje je ponownie po odtworzeniu), `.incoming/` i `.work/` (praca niedokończona).
+- `manifest.json` — wersja aplikacji (`APP_VERSION`), rewizje schematu w bazie, obraz db (nazwa, ID, digest: indeksy pełnotekstowe zależą od polskiego słownika w tym obrazie), liczby dokumentów, wersji i plików oraz klucze plików (losowe identyfikatory; bez nazw plików i tytułów).
+- `SHA256SUMS` — trzech powyższych plików.
 
-Domyślna retencja: 7 dziennych, 4 tygodniowe, 6 miesięcznych (`BACKUP_KEEP_*`). Kopiowanie backupów poza serwer (NAS, inny serwer, magazyn obiektowy) to hak: ustaw `BACKUP_REMOTE_CMD` na polecenie, które dostaje ścieżkę katalogu backupu. Miejsce docelowe zostanie ustalone później; do tego czasu backupy leżą tylko na tym samym serwerze i to **nie** jest wystarczający backup.
-
-Harmonogram (cron, codziennie w nocy):
+Katalog powstaje jako `.partial-<znacznik>/` i dostaje nazwę z datą dopiero, gdy jest kompletny i zweryfikowany; katalog z datą w nazwie to zawsze cała kopia. Pliki mają `0600`, katalogi `0700`. Oczekiwany wynik (uruchomienie na syntetycznych danych `make smoke`):
 
 ```
-15 2 * * * /srv/baza-wiedzy/scripts/backup.sh >> /srv/baza-wiedzy/logs/backup.log 2>&1
+2026-12-16T19:32:05Z plan: backup 2026-12-16_193205, database about 8 MB, files 0 MB, free 7235 MB, 2 recipients, remote: not configured
+2026-12-16T19:32:05Z database dump
+2026-12-16T19:32:05Z database dump: 6 documents, 7 versions
+2026-12-16T19:32:06Z file archive
+2026-12-16T19:32:07Z backup 2026-12-16_193205 done: 6 documents, 7 versions, 7 files, 0 MB, 2 s
+2026-12-16T19:32:07Z prune: kept 1, removed 0 (daily 7, weekly 4, monthly 6)
+2026-12-16T19:32:07Z status written (/var/backups/baza-wiedzy/status.json): exit 0, remote not configured
 ```
 
-Wolumenów Dockera nie kopiuje się bezpośrednio (kopia `pgdata` działającej bazy nie jest spójna); baza idzie przez `pg_dump`, pliki przez `tar`. Redis przechowuje tylko kolejkę zadań; nie wymaga backupu (niedokończone zadania są kolejkowane ponownie przez `baza-wiedzy reprocess --pending`).
+| Polecenie | Cel |
+|---|---|
+| `scripts/backup.sh` | Wykonaj kopię, zastosuj retencję, uruchom kopię zdalną, zapisz `status.json` |
+| `scripts/backup.sh --dry-run` | Tylko plan: rozmiary, wolne miejsce, odbiorcy, co usunęłaby retencja; niczego nie zapisuje |
+| `scripts/backup.sh verify <katalog> [--identity <plik klucza>]` | Sumy kontrolne i format age; z kluczem prywatnym także odszyfrowuje oba pliki i je czyta (`pg_restore --list`, `tar -t`, liczba oryginałów wobec manifestu) |
+| `scripts/backup.sh prune [--dry-run]` | Sama retencja |
+| `scripts/backup.sh status [--age-seconds]` | Pokaż `status.json`; `--age-seconds` wypisuje sekundy od ostatniego sukcesu (monitoring) |
 
-**Usunięte dokumenty w kopiach zapasowych** (ADR-038): trwałe usunięcie kasuje dane z bazy i wolumenu `storage` od razu, ale każda kopia wykonana wcześniej nadal zawiera dokument, dopóki nie wypadnie z rotacji (przy domyślnej retencji do 6 miesięcy). Przy żądaniu usunięcia danych (RODO) podaj ten okres wnioskodawcy (albo IOD); usuwanie pojedynczych dokumentów z kopii nie jest obsługiwane. Po odtworzeniu starszej kopii usuń takie dokumenty ponownie (dziennik audytu wymienia `document.delete` i `document.version_delete` z ich identyfikatorami). Wpisy audytu zostają; ich retencja to otwarte pytanie 2 (propozycja: 24 miesiące).
+Opcje wszystkich poleceń: `--env-file <plik>` (domyślnie `./.env`), `--project <nazwa>` (domyślnie `baza-wiedzy`), `--compose-file <plik>`. Kody wyjścia: `0` gotowe, `1` kopia nieudana, `2` błędne użycie lub konfiguracja, `3` kopia gotowa, ale kopia zdalna się nie udała, `4` weryfikacja nieudana, `5` działa już inna kopia, `6` za mało miejsca na dysku. Wyjście zawiera tylko liczby, rozmiary i czasy — nigdy nazw plików, tytułów ani sekretów.
+
+**Spójność w czasie pracy systemu.** Dump jest migawką; oryginały po wgraniu się nie zmieniają. Wersja wgrana w trakcie kopii po prostu w niej nie jest. Wersja trwale usunięta w trakcie kopii jest w dumpie, ale jej pliku może już nie być: jest to zgłaszane (`N versions were deleted during the backup (allowed)`) i kopia się udaje. Brak oryginału wersji, która **nadal istnieje**, oznacza uszkodzony magazyn plików: kopia kończy się kodem 1, a najnowszą pozostaje poprzednia udana kopia (zobacz Rozwiązywanie problemów).
+
+### Klucze i szyfrowanie
+
+Kopie są szyfrowane przez [age](https://age-encryption.org/) (pakiet Debiana/Ubuntu `age`, ADR-015, ADR-041) dla **dwóch odbiorców**: klucza administratora i klucza zapasowego przechowywanego osobno (na przykład wydruk albo pendrive w sejfie, w innym budynku). Każdy z kluczy prywatnych sam odszyfrowuje każdą kopię. Klucze prywatne **nigdy** nie leżą na serwerze; serwer ma tylko klucze publiczne.
+
+```
+sudo apt-get install age                          # na serwerze (trafiają tam tylko klucze publiczne)
+age-keygen -o admin.key                           # na komputerze administratora; wypisuje "Public key: age1..."
+age-keygen -o spare.key                           # klucz zapasowy, potem przechowuj go offline
+sudo install -d -m 700 /etc/baza-wiedzy
+age-keygen -y admin.key  | sudo tee    /etc/baza-wiedzy/backup-recipients.txt
+age-keygen -y spare.key  | sudo tee -a /etc/baza-wiedzy/backup-recipients.txt
+sudo chmod 600 /etc/baza-wiedzy/backup-recipients.txt
+```
+
+`backup.sh` odmawia pliku odbiorców z mniej niż dwoma różnymi kluczami. Sprawdź oba klucze prywatne raz po konfiguracji i po każdej zmianie klucza: `scripts/backup.sh verify <najnowsza kopia> --identity admin.key`, potem to samo ze `spare.key`.
+
+**Utrata klucza.** Jeden klucz zgubiony albo ujawniony: (1) utwórz nową parę kluczy, (2) zastąp stary klucz publiczny w `backup-recipients.txt`, (3) od razu uruchom `scripts/backup.sh` i zweryfikuj nową kopię oboma kluczami prywatnymi, (4) jeśli klucz został **ujawniony** (nie tylko zgubiony), traktuj zaszyfrowane dla niego kopie jako czytelne dla innych: usuń je (lokalnie i w kopii zdalnej), gdy istnieją już nowe, i poinformuj IOD. Utracone **oba** klucze: żadnej istniejącej kopii nikt nie odczyta — utwórz nową parę (dwa klucze), od razu nową kopię, a starsze kopie są od tej chwili bezużyteczne.
+
+**Sekretów nie ma w kopii.** `.env` zawiera sekrety instalacji; jest przechowywany osobno (menedżer haseł albo zaszyfrowana kopia offline, aktualizowana po każdej zmianie). Nazwy i skutki ich utraty:
+
+| Nazwa w `.env` | Gdy zostanie utracona |
+|---|---|
+| `SECRET_KEY` | Podpisuje tylko tokeny CSRF (sesje są przechowywane na serwerze): ustaw nowy (co najmniej 32 znaki, zobacz komentarz w `.env.example`) i uruchom ponownie `app`; otwarte formularze trzeba raz przeładować. |
+| `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` | Ustaw nowe w `.env` i w bazie (`ALTER ROLE … PASSWORD`, przez `docker compose exec db psql -U postgres`); odtworzenie na nowej maszynie używa nowych. |
+| `REDIS_PASSWORD` | Ustaw nowe i `docker compose up -d redis app worker ocr-worker` (Redis trzyma tylko kolejkę). |
+| `LDAP_BIND_PASSWORD` (albo plik z `LDAP_BIND_PASSWORD_FILE`), `LDAP_CA_FILE` | Poproś administratora AD o nowe hasło konta serwisowego / certyfikat CA; do tego czasu logować się może tylko lokalny administrator awaryjny. |
+| Hasło lokalnego administratora awaryjnego (nie w `.env`) | `docker compose exec app baza-wiedzy create-admin <nazwa>` ustawia nowe (pyta dwa razy). |
+| Klucze prywatne age (nie w `.env`) | Zobacz „Utrata klucza” wyżej. |
+
+### Konfiguracja i harmonogram
+
+Skrypt czyta z `.env` tylko te wiersze (nigdy nie wykonuje pliku; zmienne środowiska mają pierwszeństwo): `BACKUP_DIR` (domyślnie `/var/backups/baza-wiedzy`; nigdy wewnątrz katalogu projektu), `BACKUP_AGE_RECIPIENTS` (domyślnie `/etc/baza-wiedzy/backup-recipients.txt`), `BACKUP_REMOTE_CMD`, `BACKUP_KEEP_DAILY` / `_WEEKLY` / `_MONTHLY` (7 / 4 / 6), `BACKUP_MIN_FREE_MB` (1024), `BACKUP_NICE` (10) oraz `APP_VERSION` do manifestu.
+
+**Retencja**: zostaje najnowsza kopia z każdego z ostatnich 7 dni, z każdego z ostatnich 4 tygodni ISO i z każdego z ostatnich 6 miesięcy (jedna kopia może liczyć się do wszystkich trzech), czyli najwyżej 17 kopii i kopie sprzed najwyżej około 6 miesięcy. Druga kopia z tego samego dnia zastępuje pierwszą przy następnej retencji. Przerwane uruchomienia (`.partial-*` starsze niż doba) też są usuwane.
+
+**Kopia poza maszyną** (`BACKUP_REMOTE_CMD`): po udanej kopii i retencji polecenie działa przez `sh -c` z `$1` = katalog nowej kopii i `$2` = `BACKUP_DIR`. Zalecany hak odbija `BACKUP_DIR` przez SSH za pomocą `rsync`, więc kopia zdalna ma tę samą retencję:
+
+```
+BACKUP_REMOTE_CMD='rsync -a --delete --exclude ".*" -e "ssh -i /root/.ssh/backup_ed25519" "$2"/ backup@backup-host.example.org:baza-wiedzy/'
+```
+
+Użyj osobnego klucza SSH, który może pisać tylko do tego katalogu na serwerze kopii. Bez `BACKUP_REMOTE_CMD` kopie leżą tylko na tym samym serwerze — to **nie** jest wystarczająca kopia, a `status.json` mówi `"remote": "not configured"`. Nieudany hak daje kod wyjścia 3 (kopia lokalna zostaje); jego komunikaty błędów są w `BACKUP_DIR/.remote.err`.
+
+**Miejsce na dysku**: jedna kopia ma mniej więcej rozmiar oryginałów plus skompresowany dump (mniejszy niż baza: indeksy są odbudowywane przy odtwarzaniu, nie zapisywane). Przed startem skrypt sprawdza, czy wolne jest szacowane miejsce plus `BACKUP_MIN_FREE_MB` (inaczej kod 6, nic nie jest zapisane). Przy domyślnej retencji lokalny `BACKUP_DIR` mieści do 17 kopii: zaplanuj 17 × (oryginały + dump) albo trzymaj `BACKUP_DIR` na osobnym dysku.
+
+**Obciążenie**: `pg_dump` i `tar` działają z priorytetem `BACKUP_NICE` i klasą I/O „idle”, `pg_dump` jednym procesem; na syntetycznych danych `make smoke` kopia trwa 2–3 sekundy (czas dla 20 000 dokumentów: pomiar w etapie E); uruchamiaj ją w nocy. Etap E dodaje timer systemd; do tego czasu cron:
+
+```
+15 2 * * * cd /srv/baza-wiedzy && scripts/backup.sh >> /srv/baza-wiedzy/logs/backup.log 2>&1
+```
+
+### Sprawdzanie kopii i monitoring
+
+`BACKUP_DIR/status.json` jest nadpisywany atomowo po każdym uruchomieniu (także nieudanym):
+
+```
+{
+  "last_run_at": "2026-12-16T02:21:50Z",
+  "last_exit_code": 0,
+  "last_message": "ok",
+  "last_success_at": "2026-12-16T02:21:50Z",
+  "last_success_epoch": 1797387710,
+  "last_success_dir": "2026-12-16_021500",
+  "last_success_size_bytes": 247836,
+  "remote": "ok",
+  "app_version": "0.7.0"
+}
+```
+
+Dla Zabbixa (pozycje w etapie E): `scripts/backup.sh status --age-seconds` (alarm powyżej 93600 s = 26 godzin), `last_exit_code` ≠ 0 i `remote` ≠ `ok`. Raz w miesiącu zweryfikuj najnowszą kopię kluczem prywatnym na komputerze administratora (`verify … --identity`); automatyczny test odtwarzania przychodzi z `restore.sh` (etap B).
+
+**Usunięte dokumenty w kopiach** (ADR-038): trwałe usunięcie od razu kasuje dane z bazy i wolumenu `storage`, ale każda kopia wykonana wcześniej nadal zawiera dokument, dopóki nie zostanie zrotowana (przy domyślnej retencji do 6 miesięcy, w kopii zdalnej tak długo, jak jej własna retencja). Przy żądaniu usunięcia danych (RODO) podaj wnioskodawcy (albo IOD) ten okres; usuwanie pojedynczych dokumentów z kopii nie jest obsługiwane. Po odtworzeniu starszej kopii usuń takie dokumenty ponownie (log audytowy wymienia `document.delete` i `document.version_delete` z identyfikatorami). Wpisy audytu zostają; ich retencja to otwarte pytanie 2 w decisions.md.
+
+Celowo poza kopią: Redis (tylko kolejka zadań; po odtworzeniu niedokończona praca jest odnajdywana ponownie, zobacz Odtwarzanie), podglądy stron, `.env` i klucze prywatne age (wyżej), certyfikaty Caddy (`caddy-data`, wystawiane ponownie albo kopiowane z wewnętrznego CA), baza ClamAV.
 
 ## Odtwarzanie
 
+`scripts/restore.sh` przychodzi w Fazie 6 etap B (tylko pusty cel, chyba że wymuszone, obraz db z wydania kopii, potem `migrate`, `search-check`, `previews --missing`, sprawdzenie osieroconych plików i automatyczny test odtwarzania). Do tego czasu kopię odtwarza się ręcznie na **pustą** instalację (nowy serwer albo osobny projekt Compose z własnymi `DOCKER_SUBNET`/`BACKEND_SUBNET` w kopii `.env`). Przetestowane na syntetycznych danych `make smoke`:
+
 ```
-./scripts/restore.sh /srv/baza-wiedzy/backups/2026-11-12_021500
+B=/var/backups/baza-wiedzy/2026-12-16_021500    # kopia; najpierw ją sprawdź: scripts/backup.sh verify "$B"
+K=/sciezka/do/admin.key                         # klucz prywatny, przyniesiony na maszynę tylko na tę chwilę
+docker compose up -d --wait db                  # ta sama APP_VERSION co "app_version" w $B/manifest.json
+age -d -i "$K" "$B/db.dump.age" | docker compose exec -T db sh -c 'exec pg_restore -U postgres -d "$APP_DB_NAME" --exit-on-error'
+age -d -i "$K" "$B/files.tar.age" | docker compose run --rm -T --no-deps --entrypoint tar app -xf - -C /data/storage
+docker compose run --rm --no-deps app baza-wiedzy migrate
+docker compose up -d
+docker compose exec app baza-wiedzy search-check          # oczekiwane: Search index OK.
+docker compose exec app baza-wiedzy previews --missing    # podglądów stron nie ma w kopii
 ```
 
-Zatrzymuje `app`, `worker` i `ocr-worker`, odtwarza bazę (`pg_restore --clean --if-exists`), odtwarza pliki (z `.batches/`: odtworzona partia starsza niż `UPLOAD_BATCH_HOURS` jest usuwana przy następnym wgraniu albo `storage-cleanup`; nowsza nadal oferuje „Wgraj mimo to” / „Pomiń”), uruchamia usługi i sprawdza liczbę dokumentów i plików.
+Oczekiwane: `pg_restore` i `tar` nic nie wypisują; `migrate` wypisuje `Database schema is up to date (heads: …)`; `previews --missing` najpierw wypisuje `Previews marked ready whose files are missing: N (rendered again).`. Potem usuń klucz prywatny z maszyny. `pg_restore` do bazy, która ma już tabele, kończy się błędem (`--exit-on-error`): to ochrona przed nadpisaniem; nigdy nie dodawaj `--clean` na serwerze produkcyjnym bez jego świeżej kopii.
 
-**Test odtwarzania:** raz w miesiącu odtwórz ostatni backup na zapasowej maszynie lub w tymczasowym projekcie Compose i wykonaj kilka wyszukiwań. Backup, który nigdy nie został odtworzony, nie jest backupem.
+**Test odtwarzania:** raz w miesiącu odtwórz najnowszą kopię na zapasowej maszynie albo w tymczasowym projekcie Compose i wykonaj kilka wyszukiwań. Kopia, której nigdy nie odtworzono, nie jest kopią.
 
 ## Monitoring
 
@@ -276,7 +373,7 @@ Co działa gdzie: aplikacja webowa (`app`) zapisuje wgrane pliki i je kolejkuje;
 | `ocr --pending [--max-pages N]` | uruchom OCR każdej wersji „wymaga OCR” nigdy nieuruchomionej albo wstrzymanej (na przykład dokumentów sprzed 0.5), z `--max-pages` tylko do N zeskanowanych stron; audyt `document.ocr_request` (`source: cli`); po aktualizacji nie ma automatycznej fali | `Queued for OCR: 3; nothing to do: 0.` oraz `Left out (more scanned pages than --max-pages 30): 1.` |
 | `ocr <ID dokumentu lub wersji> …` | uruchom OCR tych dokumentów (wstrzymanych, nieudanych, nieuruchomionych) | `Queued for OCR: 1; nothing to do: 0.` |
 | `ocr <ID> … --ignore-page-limit` | uruchom OCR dokumentów „OCR pominięty (za dużo stron)” (więcej niż `OCR_MAX_PAGES` zeskanowanych stron); ta próba ignoruje limit (nadal obowiązuje `OCR_TIMEOUT_SECONDS`: zwiększ go dla bardzo długich dokumentów). Celowo bez przycisku w UI; audyt `document.ocr_request` z `source: cli_override` | `Queued for OCR: 1; nothing to do: 0.` |
-| `previews --missing [--failed]` / `previews <ID dokumentu lub wersji> …` | wyrenderuj w workerze podgląd stron wersji PDF: każdej najnowszej i opublikowanej wersji PDF bez podglądu (po imporcie albo po włączeniu `PREVIEW_AUTO`; `--failed` także nieudane i pominięte) albo podanych dokumentów i wersji (także ponownie) | `Queued for preview: 12; nothing to do (not a PDF, already done or waiting): 3.` |
+| `previews --missing [--failed]` / `previews <ID dokumentu lub wersji> …` | wyrenderuj w workerze podgląd stron wersji PDF: każdej najnowszej i opublikowanej wersji PDF bez podglądu (po imporcie, po odtworzeniu kopii — podglądy oznaczone jako gotowe, ale bez plików, liczą się jako brakujące — albo po włączeniu `PREVIEW_AUTO`; `--failed` także nieudane i pominięte) albo podanych dokumentów i wersji (także ponownie) | `Queued for preview: 12; nothing to do (not a PDF, already done or waiting): 3.` |
 | `storage-cleanup [--older-than HOURS] [--orphans-older-than HOURS] [--remove-many-orphans]` | usuń pliki przerwanych wgrań (`.incoming/`, starsze niż HOURS, domyślnie 1), przeterminowane partie wgrań z możliwymi duplikatami bez decyzji (`.batches/`, starsze niż `UPLOAD_BATCH_HOURS`, 24), pliki usuniętych wersji, których usunięcie się nie udało (`doc_file_deletions`, ADR-038), oraz oryginały, do których nie odwołuje się żadna wersja (starsze niż `--orphans-older-than`, domyślnie 24 godziny, co najmniej 1; plik właśnie zapisany przez wgranie, którego transakcja nie jest jeszcze zatwierdzona, jest zawsze młodszy). Więcej niż max(10, 1% wszystkich oryginałów) osieroconych oryginałów **nie** jest usuwanych (zwykle zły `DATABASE_URL` albo baza odtworzona bez plików): sprawdź, potem powtórz z `--remove-many-orphans`. Kod wyjścia 1, gdy czegoś nie udało się usunąć albo zadziałał hamulec | `Removed 0 orphaned incoming file(s) from /data/storage/.incoming.`, `Removed 0 expired upload batch(es) from /data/storage/.batches (older than UPLOAD_BATCH_HOURS=24).`, `Files of deleted versions removed: 0; still failing: 0.`, `Originals that no version refers to: 0 of N; removed 0.` |
 | `search-check` | porównaj indeks wyszukiwania z wyodrębnionym tekstem (tylko identyfikatory; kod 1 przy różnicy) | `Extracted versions: 26` … `Search index OK.` |
 | `reindex-search --missing` | zaindeksuj to, co zgłasza `search-check`, usuń osierocone wiersze | `Indexed 1 version(s); removed 0 orphaned; took 0.2 s.` |
@@ -298,8 +395,9 @@ Wszystko idzie przez `Makefile` (z Git Basha na Windows lub z powłoki Linuksa).
 | Polecenie | Co robi |
 |---|---|
 | `make help` | Wypisuje wszystkie polecenia |
-| `make lint` | `ruff`, `mypy`, kontrola granic modułów (`lint-imports`) i `make lint-workflows`: actionlint (ze shellcheck dla skryptów `run:`) na `.github/workflows/*.yml`, z obrazu Dockera przypiętego do digestu, więc Docker jest wymagany. Strukturę workflowów i `dependabot.yml` sprawdza też bez Dockera `tests/unit/test_github_config.py` (`make test`). Błąd YAML w workflow sprawia, że GitHub odrzuca cały plik i nie uruchamia żadnego zadania („Invalid workflow file”), więc nazwę kroku zawierającą `: ` albo ` #` ujmuj w cudzysłów |
+| `make lint` | `ruff`, `mypy`, kontrola granic modułów (`lint-imports`), `make lint-shell` i `make lint-workflows`: actionlint (ze shellcheck dla skryptów `run:`) na `.github/workflows/*.yml`, z obrazu Dockera przypiętego do digestu, więc Docker jest wymagany. Strukturę workflowów i `dependabot.yml` sprawdza też bez Dockera `tests/unit/test_github_config.py` (`make test`). Błąd YAML w workflow sprawia, że GitHub odrzuca cały plik i nie uruchamia żadnego zadania („Invalid workflow file”), więc nazwę kroku zawierającą `: ` albo ` #` ujmuj w cudzysłów |
 | `make lint-workflows` | Tylko sprawdzenie workflowów przez actionlint |
+| `make lint-shell` | Tylko shellcheck na `scripts/*.sh` (z tego samego przypiętego obrazu actionlint) |
 | `make fmt` | Formatuje i naprawia automatycznie przez `ruff` |
 | `make test` | Uruchamia testy `pytest` (testy integracyjne i wzorcowe wyszukiwania są pomijane) |
 | `make smoke` | Test dymny produkcyjnego pliku Compose: buduje cztery obrazy (`linux/amd64`), uruchamia `docker-compose.yml` jako projekt `baza-wiedzy-smoke` na portach 18080/18443 z wygenerowanymi sekretami, migruje, wymaga `/ready` = 5 × `ok` oraz `worker` i `ocr-worker` w stanie `healthy` (i `/ready` 503 przy zatrzymanym `ocr-worker`), sprawdza izolację sieci (`worker` i `ocr-worker` sięgają do db i redis, do niczego poza nimi), sprawdza, że obraz app nie zawiera bs4 ani soupsieve, a worker ma soupsieve >= 4.0, potem tworzy admina awaryjnego `smoke-admin` z wygenerowanym hasłem i sprawdza przez proxy: panel admina bez sesji 303, złe hasło 401, logowanie 303, `/admin/users` i `/admin/audit` 200, wgranie małego PDF z tekstem i pliku TXT o nazwie `smoke Łódź.txt` (po 204) i oczekiwanie, aż worker przetworzy oba („gotowe”, najwyżej 2 minuty każdy), strony części 200, publikację TXT 303, jego pobranie (te same bajty; `application/octet-stream`, `nosniff`, `attachment` z nazwą ASCII i UTF-8, `CSP sandbox`), potem unikalną frazę w parametrach zapytania, `Referer` i `HX-Current-URL`, która nie może się pojawić w żadnym logu proxy, app, worker i db (a log proxy nie może zawierać nazwy pliku ani tokenu CSRF), wylogowanie 303. Na koniec sprząta wszystko. Dalej: skan rozpoznany w `ocr-worker` (znajdowany, z etykietą „tekst z OCR”, bez tekstu w logach), skan wstrzymany i „Uruchom OCR”, formularz wielu plików bez JavaScriptu i limity wgrywania, nowa wersja i jej publikacja, kategoria przypisana do TXT i znaleziona filtrem kategorii i fasetą, podgląd PDF (wyrenderowany przez workera w ciągu 2 minut, strona podglądu 200, obraz strony `image/webp` z `private, no-store` i `nosniff`, strona 99 404, jeden wpis audytu `document.preview`, nazwa pliku w żadnym logu), wersja 3 TXT trwale usunięta (błędne potwierdzenie 422, usunięcie 303, drugie kliknięcie 303, jej pobranie 404, plik zniknął z dysku, brak oczekującego usunięcia pliku, jeden wpis audytu `document.version_delete` bez tytułu i nazwy pliku, czysty `search-check`, nazwa pliku w żadnym logu kontenera). Oczekiwany koniec: `==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + "Uruchom OCR") processed to "ready", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, category filter and facet, hard deletion of a version, PDF preview, no search phrase in logs, logout` (około 2 minut przy zbuforowanych warstwach) |
@@ -334,6 +432,10 @@ Lokalny stos: raz `cp .env.example .env` i ustaw `SECRET_KEY` na wygenerowaną w
 
 | Objaw | Prawdopodobna przyczyna | Co sprawdzić |
 |---|---|---|
+| `backup.sh` kończy się kodem 1, „original files are missing for versions that still exist” | Oryginał zniknął lub jest uszkodzony na wolumenie `storage` (błąd dysku, ręczne usunięcie) | Wyjście podaje identyfikatory dokumentów i wersji. Otwórz każdy dokument w aplikacji (`/documents/<ID dokumentu>`): jeśli istnieje nowsza wersja, usuń uszkodzoną; inaczej odtwórz jej plik z ostatniej dobrej kopii (`age -d … files.tar.age \| tar -x` tej jednej ścieżki do katalogu tymczasowego, skopiuj z powrotem pod tym samym kluczem). Do tego czasu każda kopia się nie udaje: poprzednia dobra zostaje najnowszą i nie jest rotowana |
+| `backup.sh` kod 6, „not enough disk space” | Na dysku `BACKUP_DIR` brakuje miejsca na kolejną kopię | `df -h` dla `BACKUP_DIR`; `scripts/backup.sh prune --dry-run`; zmniejsz `BACKUP_KEEP_*` albo przenieś `BACKUP_DIR` na większy dysk |
+| `backup.sh` kod 3, `"remote": "failed"` | Hak kopii zdalnej się nie udał (sieć, klucz SSH, pełny dysk zdalny) | `cat BACKUP_DIR/.remote.err`; uruchom hak ręcznie; kopia lokalna jest kompletna, następne uruchomienie skopiuje wszystko ponownie (rsync odbija `BACKUP_DIR`) |
+| `backup.sh` kod 5 | Inna kopia nadal działa (albo wisi) | `ps aux \| grep backup.sh`; przerwane uruchomienie samo zwalnia blokadę |
 | Dokument jest „gotowe”, ale nie jest znajdowany | Niezaindeksowany (zdarzenie nie zostało dostarczone) albo użytkownik nie może go widzieć (cudzy szkic, zarchiwizowany, przetwarzanie zakończone błędem) | `docker compose exec app baza-wiedzy search-check`; potem `reindex-search --missing`; niedostarczone zdarzenia: `docker compose exec app baza-wiedzy events redeliver`, `docker compose logs worker \| grep outbox` |
 | Wyszukiwanie pokazuje „Wyszukiwanie trwało zbyt długo” albo „posortowane według daty” | Bardzo ogólne zapytanie przekroczyło `SEARCH_TIMEOUT_MS` | Normalne dla pojedynczych bardzo częstych słów; częste przy zwykłych zapytaniach: obciążenie bazy (`docker compose exec db psql -U postgres -c 'SELECT count(*) FROM pg_stat_activity'`), pamięć `db`; zobacz [search.md](search.md#cel-wydajnościowy) |
 | Wgrane pliki zostają w stanie „oczekuje” (`pending`) | Worker lub Redis nie działa albo zadanie przepadło, gdy Redis był niedostępny | `docker compose ps`, `docker compose logs worker redis`; gdy oba działają, restart workera (`docker compose restart worker`) albo `docker compose exec app baza-wiedzy reprocess --stuck` kolejkuje oczekujące wersje ponownie |

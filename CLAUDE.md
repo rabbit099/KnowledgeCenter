@@ -81,8 +81,8 @@ baza-wiedzy/
 │       ├── documents/     # module.py, routes, models, visibility.py, lifecycle.py, versions.py (new versions, title/description, history), download.py, batches.py (multi-upload results), categories.py + admin_routes.py (flat categories, ADR-037), deletion.py (hard deletion, file tombstones), duplicates.py (duplicate report, ADR-038), previews.py (page preview state, ADR-039), services/api.py, storage
 │       ├── ingestion/     # module.py, extractors/, pipeline.py, sandbox.py, outbox.py, language.py, tasks.py (queues ingestion, ocr, preview), ocr.py, preview.py + preview_child.py (page previews of PDFs, ADR-039), services/api.py
 │       └── search/        # module.py, models.py, backend.py (SearchBackend), postgres.py (queries, ranking), identifiers.py, indexer.py, tasks.py (search.refresh_document), snippets.py, routes, services/api.py
-├── tests/             # unit/, integration/, search_golden/, fixtures/ (synthetic generators: samples.py, ole2.py, msg.py; search_corpus.py: golden corpus + make probki)
-├── scripts/           # check_docs.py, check_release.py, smoke_test.sh, offline_bundle.sh, make_samples.py; later update.sh, rollback.sh, backup.sh, restore.sh
+├── tests/             # unit/, integration/, search_golden/, ops/ (scripts/backup.sh without a stack), fixtures/ (synthetic generators: samples.py, ole2.py, msg.py; search_corpus.py: golden corpus + make probki)
+├── scripts/           # check_docs.py, check_release.py, smoke_test.sh, offline_bundle.sh, make_samples.py, backup.sh (ADR-041); later update.sh, rollback.sh, restore.sh
 ├── docs/
 │   ├── en/
 │   └── pl/
@@ -91,7 +91,7 @@ baza-wiedzy/
 
 ## 5. Commands (keep the Makefile as the single entry point)
 
-`make up` · `make down` · `make logs` · `make test` · `make test-db` · `make smoke` · `make lint` (incl. `make lint-workflows`) · `make fmt` · `make migrate` · `make revision branch=<branch> m="message"` · `make shell` · `make seed-samples` · `make probki DIR=<dir>` · `make perf N=<docs>` (manual) · `make perf-ocr PAGES=<n> [BEST=1]` (manual) · `make perf-preview DOCS=<n>` (manual) · `make relevance DIR=<docs> QUERIES=<file> AS=<user> [OCR=1]` (local only; company files never inside the public repository) · `make docs-check` · `make messages` · `make build`
+`make up` · `make down` · `make logs` · `make test` · `make test-db` · `make smoke` · `make lint` (incl. `make lint-workflows`, `make lint-shell`) · `make fmt` · `make migrate` · `make revision branch=<branch> m="message"` · `make shell` · `make seed-samples` · `make probki DIR=<dir>` · `make perf N=<docs>` (manual) · `make perf-ocr PAGES=<n> [BEST=1]` (manual) · `make perf-preview DOCS=<n>` (manual) · `make relevance DIR=<docs> QUERIES=<file> AS=<user> [OCR=1]` (local only; company files never inside the public repository) · `make docs-check` · `make messages` · `make build`
 
 If you add or rename a command, update this section and `docs/*/deployment-operations.md`.
 
@@ -147,6 +147,7 @@ One codebase, one container image per role (`app`, `worker`), modules selected a
 - Audit log every login, upload, publish/unpublish, archive/restore, download, delete, role/permission change, setting change, CLI password reset. Searches are never audited.
 - Authors of other people's documents (list column, search results, author filter) only for `documents.services.api.can_see_authors` (ADR-030); for others the author is not read and an `author` parameter is ignored (no 403). Local passwords are reset with `baza-wiedzy users set-password` (local accounts only, never as an argument); no e-mail reset (ADR-029).
 - Logs, audit and error messages never contain document content, file names, e-mail subjects or search phrases. Search phrases travel in URLs, so the proxy log drops query strings, `Referer`, `HX-Current-URL`, redirect targets, `Content-Disposition` and `X-CSRF-Token`, the app access log drops query strings, and database exceptions are logged without their message (ADR-025). `make smoke` checks it.
+- Backups (ADR-041) are encrypted with age for two recipients on the way to the disk (never a plain dump or tar on disk); the age private keys and `.env` are never inside a backup or on the server's backup path; operations scripts print counts, sizes and random IDs only. Shell scripts pass `make lint-shell`, avoid `| grep -q` (pipefail), are idempotent, have documented exit codes and a `--dry-run` where they delete or overwrite.
 - Test fixtures are synthetic. Never commit real company documents or real mail. The repository is public: real documents and queries are evaluated only locally with `make relevance` (inputs outside the repository, output never committed or pasted).
 
 ## 9. Documentation rules (MANDATORY)
@@ -197,7 +198,7 @@ Code works and is typed; tests pass; `make lint` and `make docs-check` pass; doc
 1. Decided 2026-11-12: a Publisher publishes only their own documents; `documents.publish_any` is not part of the Publisher role.
 2. Retention policy for archived documents and audit log (GDPR/RODO). Proposal: audit log 24 months, to be confirmed with the legal department / IOD.
 3. TLS: working assumption internal CA (`TLS_MODE=files`), Let's Encrypt (`acme`) as a variant; to be confirmed with the domain administrator.
-4. Backup destination and monitoring integration (`/ready` exists; backup scripts come in Phase 6; destination decided later).
+4. Backup destination and monitoring integration: `scripts/backup.sh` copies off the machine through the `BACKUP_REMOTE_CMD` hook (rsync over SSH recommended) and writes `status.json` for monitoring (ADR-041); the destination host is chosen by the operator, Zabbix items come in Phase 6 stage E.
 5. Decided 2026-11-12: Readers do not see archived documents.
 6. Is a virus scan (ClamAV) required by company policy? Default: optional `antivirus` profile, off.
 7. Decided 2026-12-07: about 40 users and about 100 documents at start, plus an import of older documents of unknown size; design target unchanged (20,000 documents, 100 users).

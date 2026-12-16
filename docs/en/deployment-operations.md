@@ -116,7 +116,7 @@ On a server with more memory, raise `OCR_MEMORY_LIMIT` first (large scans), then
 - Check what a server runs: `docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' <image>`.
 - Workflow security: actions are pinned to commit SHAs; the default token is read-only (`contents: read`), only the publish job of `release.yml` gets `packages: write`; CI uses no secrets, so pull requests from forks have nothing to leak.
 
-CI (`.github/workflows/ci.yml`, on pushes to `main` and on pull requests) runs three jobs: `quality` (`make lint`: ruff, mypy, import-linter; `make test`; `make docs-check`), `integration` (`make test-db`: PostgreSQL from the project image and Redis) and `images` (`make smoke`: builds the four images for `linux/amd64`, starts `docker-compose.yml`, migrates, requires `/ready` to report 5 × `ok`, then creates a break-glass admin and checks through the proxy: wrong password 401, login, admin panel and audit log 200, logout). Run the same locally before pushing.
+CI (`.github/workflows/ci.yml`, on pushes to `main` and on pull requests) runs three jobs: `quality` (`make lint`: ruff, mypy, import-linter; `make test`; `make docs-check`), `integration` (`make test-db`: PostgreSQL from the project image and Redis) and `images` (`make smoke`: builds the four images for `linux/amd64`, starts `docker-compose.yml`, migrates, requires `/ready` to report 5 × `ok`, then creates a break-glass admin and checks through the proxy: wrong password 401, login, admin panel and audit log 200, logout; and makes, verifies and breaks on purpose a backup of its synthetic data, ADR-041). `quality` and `images` install `age` from the Ubuntu package first; `make test` runs the backup script tests in `tests/ops` (skipped without `age`). Run the same locally before pushing.
 
 ## Updating
 
@@ -184,31 +184,128 @@ This applies to every change of the Polish dictionary, the stop-word list, a tex
 
 ## Backup
 
-`scripts/backup.sh` (Phase 6) creates `/srv/baza-wiedzy/backups/YYYY-MM-DD_HHMMSS/` containing:
-- `db.dump` — `docker compose exec -T db pg_dump -Fc -U postgres <APP_DB_NAME>` (consistent snapshot while the application runs)
-- `storage.tar` — the `storage` volume (originals, and `.batches/`: upload results and files held as possible duplicates for at most `UPLOAD_BATCH_HOURS`; `.incoming/` and `.work/` hold only unfinished work and may be excluded; `derived/` holds page previews that `baza-wiedzy previews --missing` can render again, so it may be excluded to save space), read through a short-lived container: `docker run --rm -v baza-wiedzy_storage:/data/storage:ro -v "$BACKUP_DIR":/backup <app image> tar -C /data -cf /backup/storage.tar storage`
-- `env.backup` — copy of `.env` (contains secrets; protect the backup location)
-- `SHA256SUMS`
+`scripts/backup.sh` (Phase 6 stage A, ADR-041) runs on the host, next to `docker-compose.yml`, while the application keeps running. Every run creates `BACKUP_DIR/YYYY-MM-DD_HHMMSS/` (UTC):
+- `db.dump.age` — `pg_dump -Fc` of the application database (one consistent snapshot), encrypted with age on the way: the plain dump never touches the disk.
+- `files.tar.age` — the original file of every version **in that dump**, plus `/data/storage/.batches/` (upload results and files held as possible duplicates for at most `UPLOAD_BATCH_HOURS`), encrypted the same way. The list of files is read from the dump itself, so the archive matches the database exactly. Not included: `derived/` (page previews: `baza-wiedzy previews --missing` renders them again after a restore), `.incoming/` and `.work/` (unfinished work).
+- `manifest.json` — application version (`APP_VERSION`), schema revisions in the database, the db image (name, ID, digest: the full-text indexes depend on the Polish dictionary in that image), counts of documents, versions and files, and the storage keys (random IDs; no file names or titles).
+- `SHA256SUMS` — of the three files above.
 
-Default retention: 7 daily, 4 weekly, 6 monthly (`BACKUP_KEEP_*`). Copying backups off the server (NAS, other server, object storage) is a hook: set `BACKUP_REMOTE_CMD` to a command that receives the backup directory path. The destination is decided later; until then backups live only on the same server and that is **not** a sufficient backup.
-
-Schedule (cron, daily at night):
+The directory is written as `.partial-<stamp>/` and renamed only when complete and verified; a directory with a date name is always a whole backup. Files are `0600`, directories `0700`. Expected output (a run on the synthetic data of `make smoke`):
 
 ```
-15 2 * * * /srv/baza-wiedzy/scripts/backup.sh >> /srv/baza-wiedzy/logs/backup.log 2>&1
+2026-12-16T19:32:05Z plan: backup 2026-12-16_193205, database about 8 MB, files 0 MB, free 7235 MB, 2 recipients, remote: not configured
+2026-12-16T19:32:05Z database dump
+2026-12-16T19:32:05Z database dump: 6 documents, 7 versions
+2026-12-16T19:32:06Z file archive
+2026-12-16T19:32:07Z backup 2026-12-16_193205 done: 6 documents, 7 versions, 7 files, 0 MB, 2 s
+2026-12-16T19:32:07Z prune: kept 1, removed 0 (daily 7, weekly 4, monthly 6)
+2026-12-16T19:32:07Z status written (/var/backups/baza-wiedzy/status.json): exit 0, remote not configured
 ```
 
-Docker volumes are not copied directly (copying `pgdata` of a running database is not consistent); the database goes through `pg_dump`, the files through `tar`. Redis holds only the job queue; it needs no backup (unfinished jobs are re-queued with `baza-wiedzy reprocess --pending`).
+| Command | Purpose |
+|---|---|
+| `scripts/backup.sh` | Make a backup, apply the retention, run the remote copy, write `status.json` |
+| `scripts/backup.sh --dry-run` | Only the plan: sizes, free space, recipients, what the retention would remove; writes nothing |
+| `scripts/backup.sh verify <dir> [--identity <key file>]` | Checksums and age format; with a private key also decrypts both files and reads them (`pg_restore --list`, `tar -t`, count of originals against the manifest) |
+| `scripts/backup.sh prune [--dry-run]` | Apply the retention alone |
+| `scripts/backup.sh status [--age-seconds]` | Show `status.json`; `--age-seconds` prints the seconds since the last success (monitoring) |
 
-**Deleted documents in backups** (ADR-038): a permanent deletion removes the data from the database and the `storage` volume at once, but every backup taken before it still contains the document until that backup is rotated away (with the default retention up to 6 months). For a GDPR/RODO erasure request tell the requester (or the IOD) this period; deleting single documents from a backup is not supported. After a restore of an older backup, delete such documents again (the audit log lists `document.delete` and `document.version_delete` with their IDs). Audit entries are kept; their retention is open question 2 (proposal: 24 months).
+Options for all commands: `--env-file <file>` (default `./.env`), `--project <name>` (default `baza-wiedzy`), `--compose-file <file>`. Exit codes: `0` done, `1` backup failed, `2` wrong usage or configuration, `3` backup done but the remote copy failed, `4` verification failed, `5` another backup is running, `6` not enough disk space. The output contains counts, sizes and durations only — never file names, titles or secrets.
+
+**Consistency while the system runs.** The dump is a snapshot; originals never change after upload. A version uploaded during the backup is simply not in it. A version deleted permanently during the backup is in the dump but its file may already be gone: this is reported (`N versions were deleted during the backup (allowed)`) and the backup succeeds. A missing original of a version that **still exists** means damaged storage: the backup fails with exit code 1 and the previous successful backup stays the newest (see Troubleshooting).
+
+### Keys and encryption
+
+Backups are encrypted with [age](https://age-encryption.org/) (Debian/Ubuntu package `age`, ADR-015, ADR-041) for **two recipients**: the administrator's key and a spare key kept separately (for example printed or on a USB stick in a safe, in another building). Either private key alone decrypts every backup. The private keys are **never** on the server; the server holds only the public keys.
+
+```
+sudo apt-get install age                          # on the server (only the public keys go there)
+age-keygen -o admin.key                           # on the administrator's computer; prints "Public key: age1..."
+age-keygen -o spare.key                           # the spare key, then store it offline
+sudo install -d -m 700 /etc/baza-wiedzy
+age-keygen -y admin.key  | sudo tee    /etc/baza-wiedzy/backup-recipients.txt
+age-keygen -y spare.key  | sudo tee -a /etc/baza-wiedzy/backup-recipients.txt
+sudo chmod 600 /etc/baza-wiedzy/backup-recipients.txt
+```
+
+`backup.sh` refuses a recipients file with fewer than two different keys. Test both private keys once after setting up and after every key change: `scripts/backup.sh verify <newest backup> --identity admin.key`, then the same with `spare.key`.
+
+**Losing a key.** One key lost or exposed: (1) create a new key pair, (2) replace the old public key in `backup-recipients.txt`, (3) run `scripts/backup.sh` at once and verify the new backup with both private keys, (4) if the key was **exposed** (not only lost), treat the backups encrypted for it as readable by others: delete them (locally and at the remote copy) once the new ones exist, and tell the IOD. **Both** keys lost: no existing backup can be read by anybody — make a new key pair (two keys), a new backup immediately, and from then on the older backups are useless.
+
+**Secrets are not in the backup.** `.env` holds the secrets of the installation; it is kept separately (password manager or an encrypted copy offline, updated after every change). Names and what losing them means:
+
+| Name in `.env` | When it is lost |
+|---|---|
+| `SECRET_KEY` | Signs the CSRF tokens only (sessions are stored on the server): set a new one (at least 32 characters, see the comment in `.env.example`) and restart `app`; open forms must be reloaded once. |
+| `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` | Set new ones in `.env` and in the database (`ALTER ROLE … PASSWORD`, through `docker compose exec db psql -U postgres`); a restore onto a new machine uses the new ones. |
+| `REDIS_PASSWORD` | Set a new one and `docker compose up -d redis app worker ocr-worker` (Redis holds only the queue). |
+| `LDAP_BIND_PASSWORD` (or the file in `LDAP_BIND_PASSWORD_FILE`), `LDAP_CA_FILE` | Ask the AD administrator for a new service account password / the CA certificate; until then only the local break-glass admin can log in. |
+| The break-glass admin password (not in `.env`) | `docker compose exec app baza-wiedzy create-admin <name>` resets it (asks twice). |
+| The age private keys (not in `.env`) | See "Losing a key" above. |
+
+### Configuration and schedule
+
+The script reads only these lines of `.env` (it never sources the file; the environment wins): `BACKUP_DIR` (default `/var/backups/baza-wiedzy`; never inside the project directory), `BACKUP_AGE_RECIPIENTS` (default `/etc/baza-wiedzy/backup-recipients.txt`), `BACKUP_REMOTE_CMD`, `BACKUP_KEEP_DAILY` / `_WEEKLY` / `_MONTHLY` (7 / 4 / 6), `BACKUP_MIN_FREE_MB` (1024), `BACKUP_NICE` (10), and `APP_VERSION` for the manifest.
+
+**Retention**: the newest backup of each of the last 7 days, of each of the last 4 ISO weeks and of each of the last 6 months is kept (one backup can count for all three), so at most 17 backups and backups up to about 6 months old. A second backup on the same day replaces the first one at the next retention run. Interrupted runs (`.partial-*` older than a day) are removed too.
+
+**Copy off the machine** (`BACKUP_REMOTE_CMD`): after a successful backup and the retention, the command runs through `sh -c` with `$1` = the new backup directory and `$2` = `BACKUP_DIR`. The recommended hook mirrors `BACKUP_DIR` over SSH with `rsync`, so the remote copy follows the same retention:
+
+```
+BACKUP_REMOTE_CMD='rsync -a --delete --exclude ".*" -e "ssh -i /root/.ssh/backup_ed25519" "$2"/ backup@backup-host.example.org:baza-wiedzy/'
+```
+
+Use a dedicated SSH key that can write only to that directory on the backup host. Without `BACKUP_REMOTE_CMD`, backups live only on the same server — that is **not** a sufficient backup, and `status.json` says `"remote": "not configured"`. A failing hook gives exit code 3 (the local backup is kept); its error output is in `BACKUP_DIR/.remote.err`.
+
+**Disk space**: one backup is about the size of the originals plus the compressed dump (smaller than the database: indexes are rebuilt at restore, not stored). Before it starts, the script checks that the estimated size plus `BACKUP_MIN_FREE_MB` is free (otherwise exit code 6, nothing written). With the default retention the local `BACKUP_DIR` holds up to 17 backups: plan 17 × (originals + dump), or keep `BACKUP_DIR` on a separate disk.
+
+**Load**: `pg_dump` and `tar` run with niceness `BACKUP_NICE` and I/O class "idle", `pg_dump` with one process; on the synthetic data of `make smoke` a backup takes 2–3 seconds (time for 20,000 documents: measured in stage E); schedule it at night. Stage E adds a systemd timer; until then cron:
+
+```
+15 2 * * * cd /srv/baza-wiedzy && scripts/backup.sh >> /srv/baza-wiedzy/logs/backup.log 2>&1
+```
+
+### Checking a backup and monitoring
+
+`BACKUP_DIR/status.json` is rewritten atomically after every run (also failed ones):
+
+```
+{
+  "last_run_at": "2026-12-16T02:21:50Z",
+  "last_exit_code": 0,
+  "last_message": "ok",
+  "last_success_at": "2026-12-16T02:21:50Z",
+  "last_success_epoch": 1797387710,
+  "last_success_dir": "2026-12-16_021500",
+  "last_success_size_bytes": 247836,
+  "remote": "ok",
+  "app_version": "0.7.0"
+}
+```
+
+For Zabbix (items in stage E): `scripts/backup.sh status --age-seconds` (alarm above 93600 s = 26 hours), `last_exit_code` ≠ 0 and `remote` ≠ `ok`. Once a month verify the newest backup with a private key on the administrator's computer (`verify … --identity`); the automatic restore test comes with `restore.sh` (stage B).
+
+**Deleted documents in backups** (ADR-038): a permanent deletion removes the data from the database and the `storage` volume at once, but every backup taken before it still contains the document until that backup is rotated away (with the default retention up to 6 months, at the remote copy as long as its own retention). For a GDPR/RODO erasure request tell the requester (or the IOD) this period; deleting single documents from a backup is not supported. After a restore of an older backup, delete such documents again (the audit log lists `document.delete` and `document.version_delete` with their IDs). Audit entries are kept; their retention is open question 2 in decisions.md.
+
+Not in the backup on purpose: Redis (only the job queue; after a restore unfinished work is found again, see Restore), page previews, `.env` and the age private keys (above), Caddy's certificates (`caddy-data`, issued again or copied from the internal CA), the ClamAV database.
 
 ## Restore
 
+`scripts/restore.sh` comes in Phase 6 stage B (empty target only unless forced, the db image of the backup's release, then `migrate`, `search-check`, `previews --missing`, the orphan check, and an automatic restore test). Until then a backup is restored by hand onto an **empty** installation (a new server, or a separate Compose project with its own `DOCKER_SUBNET`/`BACKEND_SUBNET` in a copy of `.env`). Tested with the synthetic data of `make smoke`:
+
 ```
-./scripts/restore.sh /srv/baza-wiedzy/backups/2026-11-12_021500
+B=/var/backups/baza-wiedzy/2026-12-16_021500    # the backup; check it first: scripts/backup.sh verify "$B"
+K=/path/to/admin.key                            # a private key, brought to the machine only for this
+docker compose up -d --wait db                  # same APP_VERSION as "app_version" in $B/manifest.json
+age -d -i "$K" "$B/db.dump.age" | docker compose exec -T db sh -c 'exec pg_restore -U postgres -d "$APP_DB_NAME" --exit-on-error'
+age -d -i "$K" "$B/files.tar.age" | docker compose run --rm -T --no-deps --entrypoint tar app -xf - -C /data/storage
+docker compose run --rm --no-deps app baza-wiedzy migrate
+docker compose up -d
+docker compose exec app baza-wiedzy search-check          # expected: Search index OK.
+docker compose exec app baza-wiedzy previews --missing    # page previews are not in the backup
 ```
 
-It stops `app`, `worker` and `ocr-worker`, restores the database (`pg_restore --clean --if-exists`), restores the files (with `.batches/`: a restored batch older than `UPLOAD_BATCH_HOURS` is removed at the next upload or `storage-cleanup`; a newer one still offers "Wgraj mimo to" / "Pomiń"), starts the services, and verifies counts of documents and files.
+Expected: `pg_restore` and `tar` print nothing; `migrate` prints `Database schema is up to date (heads: …)`; `previews --missing` first prints `Previews marked ready whose files are missing: N (rendered again).`. Remove the private key from the machine afterwards. `pg_restore` into a database that already has tables fails (`--exit-on-error`): that is the protection against overwriting; never add `--clean` on a production server without a fresh backup of it.
 
 **Restore test:** once a month, restore the latest backup on a spare machine or a temporary Compose project and run a few searches. A backup that was never restored is not a backup.
 
@@ -276,7 +373,7 @@ What runs where: the web application (`app`) stores uploads and enqueues them; t
 | `ocr --pending [--max-pages N]` | start OCR of every version "wymaga OCR" never started or on hold (for example documents from before 0.5), only up to N scanned pages with `--max-pages`; audited `document.ocr_request` (`source: cli`); there is no automatic wave after an upgrade | `Queued for OCR: 3; nothing to do: 0.` and `Left out (more scanned pages than --max-pages 30): 1.` |
 | `ocr <document or version ID> …` | start OCR of these documents (on hold, failed, never started) | `Queued for OCR: 1; nothing to do: 0.` |
 | `ocr <ID> … --ignore-page-limit` | start OCR of documents "OCR pominięty (za dużo stron)" (more than `OCR_MAX_PAGES` scanned pages); that attempt ignores the limit (it is still bound by `OCR_TIMEOUT_SECONDS`: raise it for very long documents). No button in the UI on purpose; audited `document.ocr_request` with `source: cli_override` | `Queued for OCR: 1; nothing to do: 0.` |
-| `previews --missing [--failed]` / `previews <document or version ID> …` | render page previews of PDF versions in the worker: every latest and published PDF version without one (after an import, or after switching `PREVIEW_AUTO` on; `--failed` also failed and skipped ones), or the given documents and versions (also again) | `Queued for preview: 12; nothing to do (not a PDF, already done or waiting): 3.` |
+| `previews --missing [--failed]` / `previews <document or version ID> …` | render page previews of PDF versions in the worker: every latest and published PDF version without one (after an import, after a restore — previews marked ready whose files are missing count as without one —, or after switching `PREVIEW_AUTO` on; `--failed` also failed and skipped ones), or the given documents and versions (also again) | `Queued for preview: 12; nothing to do (not a PDF, already done or waiting): 3.` |
 | `storage-cleanup [--older-than HOURS] [--orphans-older-than HOURS] [--remove-many-orphans]` | remove files of interrupted uploads (`.incoming/`, older than HOURS, default 1), expired upload batches with their undecided possible duplicates (`.batches/`, older than `UPLOAD_BATCH_HOURS`, 24), files of deleted versions whose removal failed (`doc_file_deletions`, ADR-038) and originals that no version refers to (older than `--orphans-older-than`, default 24 hours, at least 1; a file just stored by an upload whose transaction has not committed yet is always younger). More than max(10, 1% of all originals) unreferenced originals are **not** removed (usually a wrong `DATABASE_URL` or a database restored without its files): check, then repeat with `--remove-many-orphans`. Exit code 1 when something could not be removed or the brake stopped | `Removed 0 orphaned incoming file(s) from /data/storage/.incoming.`, `Removed 0 expired upload batch(es) from /data/storage/.batches (older than UPLOAD_BATCH_HOURS=24).`, `Files of deleted versions removed: 0; still failing: 0.`, `Originals that no version refers to: 0 of N; removed 0.` |
 | `search-check` | compare the search index with the extracted text (identifiers only; exit 1 on a difference) | `Extracted versions: 26` … `Search index OK.` |
 | `reindex-search --missing` | index what `search-check` reports, remove orphaned rows | `Indexed 1 version(s); removed 0 orphaned; took 0.2 s.` |
@@ -298,8 +395,9 @@ Everything goes through the `Makefile` (run from Git Bash on Windows or from a L
 | Command | What it does |
 |---|---|
 | `make help` | Lists all commands |
-| `make lint` | `ruff`, `mypy`, the module boundary check (`lint-imports`) and `make lint-workflows`: actionlint (with shellcheck for `run:` scripts) on `.github/workflows/*.yml`, from its Docker image pinned by digest, so Docker is required. The structure of the workflows and of `dependabot.yml` is also checked without Docker by `tests/unit/test_github_config.py` (`make test`). A YAML error in a workflow makes GitHub reject the whole file and run no job at all ("Invalid workflow file"), so quote any step name that contains `: ` or ` #` |
+| `make lint` | `ruff`, `mypy`, the module boundary check (`lint-imports`), `make lint-shell` and `make lint-workflows`: actionlint (with shellcheck for `run:` scripts) on `.github/workflows/*.yml`, from its Docker image pinned by digest, so Docker is required. The structure of the workflows and of `dependabot.yml` is also checked without Docker by `tests/unit/test_github_config.py` (`make test`). A YAML error in a workflow makes GitHub reject the whole file and run no job at all ("Invalid workflow file"), so quote any step name that contains `: ` or ` #` |
 | `make lint-workflows` | Only the actionlint check of the workflows |
+| `make lint-shell` | Only shellcheck on `scripts/*.sh` (from the same pinned actionlint image) |
 | `make fmt` | Formats and auto-fixes with `ruff` |
 | `make test` | Runs the tests with `pytest` (integration and golden search tests are skipped) |
 | `make smoke` | Smoke test of the production Compose file: builds the four images (`linux/amd64`), starts `docker-compose.yml` as project `baza-wiedzy-smoke` on ports 18080/18443 with generated secrets, migrates, requires `/ready` = 5 × `ok` and `worker`, `ocr-worker` `healthy` (and `/ready` 503 while `ocr-worker` is stopped), checks the network isolation (`worker` and `ocr-worker` reach db and redis, nothing outside), checks that the app image contains neither bs4 nor soupsieve and the worker has soupsieve >= 4.0, then creates the break-glass admin `smoke-admin` with a generated password and checks through the proxy: admin panel without a session 303, wrong password 401, login 303, `/admin/users` and `/admin/audit` 200, upload of a small text PDF and of a TXT file named `smoke Łódź.txt` (204 each) and waiting until the worker has processed both ("gotowe", at most 2 minutes each), the parts pages 200, publishing the TXT 303, downloading it (same bytes; `application/octet-stream`, `nosniff`, `attachment` with the ASCII and UTF-8 name, `CSP sandbox`), then a unique phrase in a query string, `Referer` and `HX-Current-URL` that must appear in no log of proxy, app, worker and db (and the proxy log must contain no file name and no CSRF token), logout 303. Removes everything at the end. Further: a scan recognised in `ocr-worker` (found, labelled "tekst z OCR", no text in the logs), a scan on hold and "Uruchom OCR", the multi-file form without JavaScript and the upload limits, a new version and its publication, a category assigned to the TXT and found with the category filter and the facet, the preview of the PDF (rendered by the worker within 2 minutes, preview page 200, page image `image/webp` with `private, no-store` and `nosniff`, page 99 404, one audit entry `document.preview`, its file name in no log), version 3 of the TXT deleted permanently (wrong confirmation 422, deletion 303, a second click 303, its download 404, its file gone from the disk, no pending file deletion, one audit entry `document.version_delete` without title or file name, `search-check` clean, its file name in no container log). Expected end: `==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + "Uruchom OCR") processed to "ready", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, category filter and facet, hard deletion of a version, PDF preview, no search phrase in logs, logout` (about 2 minutes with cached layers) |
@@ -334,6 +432,10 @@ Local stack: `cp .env.example .env` once and set `SECRET_KEY` to a generated val
 
 | Symptom | Likely cause | What to check |
 |---|---|---|
+| `backup.sh` ends with exit code 1, "original files are missing for versions that still exist" | An original was removed or damaged on the `storage` volume (disk error, manual deletion) | The output lists document and version IDs. Open each document in the application (`/documents/<document ID>`): if a newer version exists, delete the broken version; otherwise restore its file from the last good backup (`age -d … files.tar.age \| tar -x` of that one path into a temporary directory, copy it back under the same key). Until then every backup fails: the previous good one stays the newest and is not rotated away |
+| `backup.sh` exit code 6, "not enough disk space" | `BACKUP_DIR` disk too full for one more backup | `df -h` on `BACKUP_DIR`; `scripts/backup.sh prune --dry-run`; lower `BACKUP_KEEP_*` or move `BACKUP_DIR` to a bigger disk |
+| `backup.sh` exit code 3, `"remote": "failed"` | The remote copy hook failed (network, SSH key, full remote disk) | `cat BACKUP_DIR/.remote.err`; run the hook by hand; the local backup is complete, the next run copies everything again (rsync mirrors `BACKUP_DIR`) |
+| `backup.sh` exit code 5 | Another backup is still running (or hangs) | `ps aux \| grep backup.sh`; a crashed run releases the lock by itself |
 | A document is "gotowe" but not found | Not indexed (an event was not delivered), or the user may not see it (draft of someone else, archived, processing failed) | `docker compose exec app baza-wiedzy search-check`; then `reindex-search --missing`; undelivered events: `docker compose exec app baza-wiedzy events redeliver`, `docker compose logs worker \| grep outbox` |
 | Search shows "Wyszukiwanie trwało zbyt długo" or "posortowane według daty" | A very general query exceeded `SEARCH_TIMEOUT_MS` | Expected for single very common words; frequent for normal queries: database load (`docker compose exec db psql -U postgres -c 'SELECT count(*) FROM pg_stat_activity'`), memory of `db`; see [search.md](search.md#performance-target) |
 | Uploaded files stay "oczekuje" (`pending`) | Worker or Redis down, or the job was lost while Redis was down | `docker compose ps`, `docker compose logs worker redis`; once both run, a worker restart (`docker compose restart worker`) or `docker compose exec app baza-wiedzy reprocess --stuck` enqueues waiting versions again |

@@ -6,6 +6,16 @@ Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowan
 
 ## [Unreleased]
 
+### Dodano
+- **Kopie zapasowe** (Faza 6 etap A, ADR-041): `scripts/backup.sh` wykonuje zaszyfrowaną kopię działającego systemu — `pg_dump` bazy i oryginały dokładnie tych wersji, które są w tym dumpie, oraz wstrzymane wgrania, strumieniowo przez age dla dwóch odbiorców (klucz administratora i zapasowy; klucze prywatne nigdy nie leżą na serwerze), z `manifest.json` (wersja aplikacji, rewizje schematu, obraz db, liczby), `SHA256SUMS` i weryfikacją, zanim kopia stanie się ostateczna. `--dry-run` (tylko plan), `verify <katalog> [--identity <klucz>]`, `prune [--dry-run]` (najnowsza z każdego z 7 dni, 4 tygodni, 6 miesięcy), `status [--age-seconds]` i `BACKUP_DIR/status.json` dla monitoringu, hak kopii zdalnej (`BACKUP_REMOTE_CMD`, zalecany rsync po SSH), sprawdzenie miejsca na dysku, blokada i kody wyjścia 0–6. Nowe ustawienia `BACKUP_*` w `.env.example`. Wymaga `age` na serwerze (`apt-get install age`). Odtwarzanie ręczne do czasu `restore.sh` (etap B): deployment-operations.md, Odtwarzanie.
+- `make lint-shell` (shellcheck z przypiętego obrazu actionlint, część `make lint`); `make smoke` wykonuje, weryfikuje i sprawdza kopię swoich syntetycznych danych, także błędne dane wejściowe i brak nazw plików w wyjściu (wymaga `age`).
+
+### Zmieniono
+- `baza-wiedzy previews --missing` renderuje też ponownie podglądy oznaczone jako gotowe, których plików brakuje (po odtworzeniu: kopie pomijają podglądy).
+
+### Usunięto
+- Opisany wcześniej `env.backup` (kopia `.env` w każdej kopii): sekrety są teraz przechowywane osobno (deployment-operations.md, Backup).
+
 ## [0.6.0] - 2026-12-16
 
 Faza 5, cykl życia dokumentu: wersje, kategorie, trwałe usuwanie i raport duplikatów, podgląd stron plików PDF. Cztery migracje tylko typu expand, bez reindeksacji (zobacz Uwagi do aktualizacji).
