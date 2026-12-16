@@ -81,7 +81,7 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 ### Faza 6 — Utrzymanie
 - [ ] Workflow wydań (tagi → GHCR)
 - [ ] `update.sh`, `rollback.sh`
-- [ ] `backup.sh`, `restore.sh`, procedura testu odtwarzania
+- [x] `backup.sh`, `restore.sh`, procedura testu odtwarzania
 - [ ] `update.sh`, `backup.sh`, `restore.sh` obejmują `ocr-worker` (zatrzymywany na czas migracji i odtwarzania) i `/data/storage/.batches/` (w kopii plików), jak opisuje deployment-operations.md od 0.5.0
 - [ ] `update.sh` odtwarza `worker` (i `ocr-worker`) razem z `app`, żeby `/ready` nie zgłaszało `no heartbeat for queue preview` (ani `search`) po aktualizacji z nową komendą workera (0.6.0)
 - [ ] Import starszych dokumentów: z `PREVIEW_AUTO=false`, potem uzupełnienie podglądów przez `baza-wiedzy previews --missing` (ADR-039)

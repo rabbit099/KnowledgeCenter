@@ -127,7 +127,7 @@ Przy każdym starcie workera (kroki 2–4 wykonuje jeden proces na start, chroni
 3. Wersje w `pending` są kolejkowane ponownie (wersja już zakolejkowana jest przez drugie zadanie pomijana).
 4. Niedostarczone zdarzenia są dostarczane; dostarczone starsze niż `OUTBOX_RETENTION_DAYS` (7) są usuwane.
 
-To samo na żądanie: `baza-wiedzy reprocess --stuck` (kroki 2–3) i `baza-wiedzy events redeliver` (krok 4).
+To samo na żądanie: `baza-wiedzy reprocess --stuck` (kroki 2–3) i `baza-wiedzy events redeliver` (krok 4). Po odtworzeniu (ADR-042) `restore.sh` uruchamia `baza-wiedzy reprocess --after-restore`, zanim wystartuje jakikolwiek worker: kolejki Redis nie ma w kopii, więc każda wersja w `processing` (niezależnie od wieku) i każda próba OCR `running` lub `queued` od razu wraca do kolejki, bez oznaczania jej jako nieudanej.
 
 ### Hook skanowania antywirusowego
 

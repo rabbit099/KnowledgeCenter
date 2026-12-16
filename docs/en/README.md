@@ -81,7 +81,7 @@ Tick items when they are finished and documented.
 ### Phase 6 — Operations
 - [ ] Release workflow (tags → GHCR)
 - [ ] `update.sh`, `rollback.sh`
-- [ ] `backup.sh`, `restore.sh`, restore test procedure
+- [x] `backup.sh`, `restore.sh`, restore test procedure
 - [ ] `update.sh`, `backup.sh`, `restore.sh` cover `ocr-worker` (stopped during migrations and restore) and `/data/storage/.batches/` (in the files backup), as described in deployment-operations.md since 0.5.0
 - [ ] `update.sh` recreates `worker` (and `ocr-worker`) together with `app`, so that `/ready` does not report `no heartbeat for queue preview` (or `search`) after an update with a new worker command (0.6.0)
 - [ ] Import of older documents: run with `PREVIEW_AUTO=false`, then fill in the previews with `baza-wiedzy previews --missing` (ADR-039)
