@@ -53,8 +53,10 @@
 #
 # Logs contain counts, sizes and durations only: never file names, titles or secrets.
 # shellcheck disable=SC2016  # "$..." in single quotes is expanded inside the containers, on purpose
-set -euo pipefail
+set -Eeuo pipefail
 umask 077
+# An unexpected failure (set -e) says where; checked failures in `set +e` blocks stay quiet.
+trap 'rc=$?; if [[ $- == *e* ]]; then printf "%s ERROR: unexpected failure at line %s (exit %s)\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$LINENO" "$rc" >&2; fi' ERR
 
 PROG="backup.sh"
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -366,7 +368,8 @@ run_backup() {
 
     local db_bytes files_bytes estimate free_bytes stamp
     db_bytes="$(echo 'SELECT pg_database_size(current_database());' | psql_db)"
-    files_bytes="$(compose exec -T app sh -c 'cd /data/storage && du -sb originals .batches 2>/dev/null' \
+    # Either directory may not exist yet (no upload, or never a held duplicate).
+    files_bytes="$(compose exec -T app sh -c 'cd /data/storage && { du -sb originals .batches 2>/dev/null || true; }' \
         | awk '{ s += $1 } END { print s + 0 }')"
     estimate=$((db_bytes + files_bytes))
     local probe="$BACKUP_DIR"
@@ -416,13 +419,18 @@ backup_once() {
     set +e
     compose exec -T db sh -c "$(low_priority) && exec \$p pg_dump -Fc -U postgres \"\$APP_DB_NAME\"" 2>"$partial/.err" \
         | tee >(compose exec -T db sh -c 'exec pg_restore -f - --data-only -t doc_documents -t doc_versions -t alembic_version' 2>>"$partial/.err" \
-                | parse_dump > "$info"; echo "${PIPESTATUS[0]}" > "$partial/.readrc") \
+                | parse_dump > "$info"; echo "${PIPESTATUS[0]}" > "$partial/.readrc"
+                # pg_restore stops reading once it has these tables; the rest of the stream
+                # must still be read, or tee fails with a broken pipe on a large database.
+                cat > /dev/null) \
         | age -R "$RECIPIENTS" -o "$partial/db.dump.age"
     rc=("${PIPESTATUS[@]}")
     wait
     set -e
     if [ "${rc[0]}" != 0 ] || [ "${rc[1]}" != 0 ] || [ "${rc[2]}" != 0 ] || [ "$(cat "$partial/.readrc" 2>/dev/null)" != 0 ]; then
         write_status 1 "database dump failed"
+        # PostgreSQL's own messages (object names and error texts, never row data).
+        awk 'NR <= 5 { print "  " $0 }' "$partial/.err" >&2
         die 1 "database dump failed (pg_dump ${rc[0]}, age ${rc[2]}, read back $(cat "$partial/.readrc" 2>/dev/null || echo '?'))"
     fi
     local documents versions revisions
@@ -443,7 +451,7 @@ backup_once() {
     set +e
     compose exec -T app sh -c "cd /data/storage && $(low_priority) && exec \$p tar --ignore-failed-read -cf - -T -" \
         < "$wanted_file" 2>"$partial/.tarerr" \
-        | tee >(tar -tf - > "$listed_file"; echo "${PIPESTATUS[0]}" > "$partial/.listrc") \
+        | tee >(tar -tf - > "$listed_file"; echo "${PIPESTATUS[0]}" > "$partial/.listrc"; cat > /dev/null) \
         | age -R "$RECIPIENTS" -o "$partial/files.tar.age"
     rc=("${PIPESTATUS[@]}")
     wait
