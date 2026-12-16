@@ -702,10 +702,81 @@ sleep 1  # a new backup directory needs a new second
 BACKUP_REMOTE_CMD=false bk_expect "remote copy fails (backup kept, exit 3)" 3 backup
 grep '"remote": "failed",' "$BK_WORK/backups/status.json" >/dev/null \
     || { echo "FAILED: status.json does not show the failed remote copy"; exit 1; }
+# Existing backups (name and checksums): no failed or interrupted run may change them.
+bk_snapshot() { find "$BK_WORK/backups" -mindepth 2 -maxdepth 2 -path '*/2*/SHA256SUMS' -printf '%h\n' \
+    | sort | while IFS= read -r d; do printf '%s %s\n' "$(basename "$d")" "$(sha256sum < "$d/SHA256SUMS")"; done; }
+# A version deleted while a backup runs (after the dump, before the archive): a test double of
+# tar in the app container deletes one with the deletion service right before the real tar.
+# The first attempt is inconsistent and discarded, the automatic second one succeeds.
+compose exec -T -u root app sh -c 'cat > /usr/local/bin/tar && chmod 755 /usr/local/bin/tar' < tests/ops/fake_tar/tar
+compose exec -T -u root app sh -c 'cat > /tmp/delete_one_version.py && chmod 644 /tmp/delete_one_version.py' \
+    < tests/ops/fake_tar/delete_one_version.py
+fake_deletes() { compose exec -T app sh -c "echo $1 > /tmp/fake-tar-deletes"; }
+SAMPLE_V4="$(mktemp)"
+for n in 4 5; do  # with version 1: three versions to delete during backups
+    printf 'Notatka testowa, wersja %s.\n' "$n" > "$SAMPLE_V4"
+    expect "upload version $n (to be deleted during a backup)" 303 "$(status -X POST "$BASE$TXT_DOC/versions" \
+        -F "csrf_token=$(token "$TXT_DOC")" -F "note=smoke" -F "file=@$SAMPLE_V4;filename=v$n.txt;type=text/plain")"
+done
+rm -f "$SAMPLE_V4"
+VERSIONS_BEFORE="$(psql_app "SELECT count(*) FROM doc_versions")"
+sleep 1
+fake_deletes 1
+bk_expect "a version deleted during the backup: discarded, retried once" 0 backup
+grep "retrying once" "$BK_WORK/output.log" >/dev/null \
+    || { echo "FAILED: no automatic second attempt after an inconsistent backup"; exit 1; }
+NEWEST="$(find "$BK_WORK/backups" -mindepth 1 -maxdepth 1 -type d -name '2*' -printf '%f\n' | sort | tail -n 1)"
+GOT="$(sed -n 's/^  "versions": \([0-9]*\),$/\1/p' "$BK_WORK/backups/$NEWEST/manifest.json")"
+[ "$GOT" = $((VERSIONS_BEFORE - 1)) ] \
+    || { echo "FAILED: the retried backup has $GOT versions, expected $((VERSIONS_BEFORE - 1))"; exit 1; }
+bk_expect "verify of the retried backup" 0 backup verify "$BK_WORK/backups/$NEWEST" --identity "$BK_WORK/keys/admin.key"
+# Deleted during both attempts: exit 7, its own status message, nothing else touched.
+BEFORE="$(bk_snapshot)"
+sleep 1
+fake_deletes 2
+bk_expect "versions deleted during both attempts" 7 backup
+if ! { grep '"last_exit_code": 7,' "$BK_WORK/backups/status.json" >/dev/null \
+        && grep '"last_message": "inconsistent: ' "$BK_WORK/backups/status.json" >/dev/null \
+        && grep "\"last_success_dir\": \"$NEWEST\"" "$BK_WORK/backups/status.json" >/dev/null; }; then
+    echo "FAILED: status.json does not show exit 7 (inconsistent) with the last success kept"; exit 1
+fi
+[ "$(bk_snapshot)" = "$BEFORE" ] || { echo "FAILED: an inconsistent run changed the existing backups"; exit 1; }
+# Interrupted (kill -9 of the whole run during the archive): existing backups untouched, the
+# .partial directory is no backup, and the next run of the day replaces the earlier one only
+# after it is complete and verified.
+BEFORE="$(bk_snapshot)"
+compose exec -T app sh -c 'echo 15 > /tmp/fake-tar-sleep'
+sleep 1
+setsid env BACKUP_DIR="$BK_WORK/backups" BACKUP_AGE_RECIPIENTS="$BK_WORK/keys/recipients.txt" \
+    ./scripts/backup.sh --env-file "$ENV_FILE" --project "$PROJECT" >> "$BK_WORK/output.log" 2>&1 &
+RUN_PID=$!
+for _ in $(seq 300); do  # the dump is done once the file list for tar is written
+    [ -z "$(find "$BK_WORK/backups" -maxdepth 2 -path '*/.partial-*/.wanted')" ] || break
+    sleep 0.1
+done
+sleep 1
+kill -KILL -- "-$RUN_PID" 2>/dev/null || true
+wait "$RUN_PID" 2>/dev/null || true
+sleep 2  # the docker exec children end with their pipes
+[ -n "$(find "$BK_WORK/backups" -mindepth 1 -maxdepth 1 -name '.partial-*')" ] \
+    || { echo "FAILED: the interrupted run was not interrupted (no .partial left)"; exit 1; }
+[ "$(bk_snapshot)" = "$BEFORE" ] || { echo "FAILED: an interrupted run changed the existing backups"; exit 1; }
+echo "    interrupted run (kill -9): existing backups unchanged"
+compose exec -T -u root app rm -f /usr/local/bin/tar /tmp/delete_one_version.py /tmp/fake-tar-deletes /tmp/fake-tar-sleep
+sleep 1
+bk_expect "the next run after an interrupted one" 0 backup
+TODAY="$(date -u +%Y-%m-%d)"
+NEWEST="$(find "$BK_WORK/backups" -mindepth 1 -maxdepth 1 -type d -name '2*' -printf '%f\n' | sort | tail -n 1)"
+[ "$(find "$BK_WORK/backups" -mindepth 1 -maxdepth 1 -type d -name "${TODAY}_*" | wc -l)" = 1 ] \
+    || { echo "FAILED: the retention kept more than the newest backup of the day"; exit 1; }
+bk_expect "the backup that replaced the earlier ones of the day" 0 backup verify "$BK_WORK/backups/$NEWEST"
 # Damaged storage: an original of an existing version is gone -> the backup fails.
 GONE="$(psql_app "SELECT storage_key FROM doc_versions ORDER BY id LIMIT 1")"
 compose exec -T app sh -c "rm -f /data/storage/originals/${GONE:0:2}/${GONE:2:2}/$GONE"
+BEFORE="$(bk_snapshot)"
+sleep 1
 bk_expect "an original missing for an existing version" 1 backup
+[ "$(bk_snapshot)" = "$BEFORE" ] || { echo "FAILED: a failed run changed the existing backups"; exit 1; }
 GONE_ID="$(psql_app "SELECT id FROM doc_versions WHERE storage_key = '$GONE'")"
 grep -F "$GONE_ID" "$BK_WORK/output.log" >/dev/null \
     || { echo "FAILED: the ID of the version without its file is not reported"; exit 1; }
@@ -713,7 +784,8 @@ if ! { grep '"last_exit_code": 1,' "$BK_WORK/backups/status.json" >/dev/null \
         && grep '"last_success_dir": "2' "$BK_WORK/backups/status.json" >/dev/null; }; then
     echo "FAILED: status.json lost the last success after a failed run"; exit 1
 fi
-[ -z "$(find "$BK_WORK/backups" -maxdepth 1 -name '.partial-*')" ] || { echo "FAILED: a failed run left a .partial directory"; exit 1; }
+[ "$(find "$BK_WORK/backups" -maxdepth 1 -name '.partial-*' | wc -l)" = 1 ] \
+    || { echo "FAILED: a failed run left a .partial directory (only the killed run's may stay)"; exit 1; }
 # No file name, title or e-mail subject in the output, the manifest or the status file.
 psql_app "SELECT original_filename FROM doc_versions UNION SELECT title FROM doc_documents" > "$BK_WORK/names"
 find "$BK_WORK/backups" "$BK_WORK/remote" -name manifest.json > "$BK_WORK/manifests"

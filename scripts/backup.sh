@@ -23,9 +23,15 @@
 # name is always a whole backup. BACKUP_DIR/status.json holds the last result.
 #
 # Consistency: the dump is one snapshot. The list of files is read from the dump itself (the
-# storage keys of doc_versions), so every version in the dump has its file in the archive.
-# Originals never change; a file deleted after the dump (a version deleted during the backup)
-# is reported and allowed; a missing file of a version that still exists fails the backup.
+# storage keys of doc_versions), and every version in the dump must have its file in the
+# archive. Originals never change; the only way a file goes is a permanent deletion. A version
+# in the dump whose file is not in the archive:
+#   - deleted meanwhile (no row any more): the backup is inconsistent (it would restore a
+#     version without a file); it is discarded and the whole backup is made once more at once;
+#     if that fails the same way: exit code 7;
+#   - still in the database: the storage is damaged: exit code 1, the IDs are printed.
+# A failed or interrupted run never touches an existing backup: the new one is written beside
+# them and renamed only when complete and verified; the retention runs only after that.
 #
 # Configuration (environment, or lines BACKUP_*=... in the env file; the environment wins):
 #   BACKUP_DIR             where backups are written (default /var/backups/baza-wiedzy);
@@ -42,7 +48,8 @@
 #   BACKUP_NICE            CPU niceness of dump and archive (10); the I/O class is "idle"
 #
 # Exit codes: 0 done, 1 backup failed, 2 usage or configuration error, 3 backup done but the
-# remote copy failed, 4 verification failed, 5 another backup is running, 6 not enough disk.
+# remote copy failed, 4 verification failed, 5 another backup is running, 6 not enough disk,
+# 7 inconsistent twice (versions deleted during both attempts; try again later).
 #
 # Logs contain counts, sizes and durations only: never file names, titles or secrets.
 # shellcheck disable=SC2016  # "$..." in single quotes is expanded inside the containers, on purpose
@@ -377,7 +384,24 @@ run_backup() {
         return 0
     fi
 
-    local started partial final info rc missing_file present_file
+    local attempt code=0
+    for attempt in 1 2; do
+        set +e
+        ( backup_once )
+        code=$?
+        set -e
+        [ "$code" = 7 ] && [ "$attempt" = 1 ] || break
+        log "retrying once: a new dump without the deleted versions"
+        sleep 1  # a new backup directory needs a new second
+    done
+    return "$code"
+}
+
+# One attempt, in a subshell (die ends only the attempt). Exit code as documented above.
+backup_once() {
+    set -e
+    local started partial final info rc listed_file wanted_file stamp
+    stamp="$(date -u +%Y-%m-%d_%H%M%S)"
     started="$(date +%s)"
     partial="$BACKUP_DIR/.partial-$stamp"
     final="$BACKUP_DIR/$stamp"
@@ -407,23 +431,36 @@ run_backup() {
     revisions="$(awk '$1 == "R" { printf "%s\"%s\"", (n++ ? ", " : ""), $2 }' "$info")"
     log "database dump: $documents documents, $versions versions"
 
-    # 2. Files: exactly the originals of the versions in the dump, plus .batches/.
-    present_file="$partial/.present"
-    missing_file="$partial/.missing"
-    awk '$1 == "K" { k = $2; printf "originals/%s/%s/%s\n", substr(k, 1, 2), substr(k, 3, 2), k }' "$info" \
-        | compose exec -T app sh -c 'cd /data/storage && while IFS= read -r p; do
-              if [ -f "$p" ]; then printf "%s\n" "$p"; else printf "%s\n" "$p" >&2; fi; done' \
-        > "$present_file" 2> "$missing_file"
+    # 2. Files: exactly the originals of the versions in the dump, plus .batches/. tar skips a
+    #    file that is gone (--ignore-failed-read); the list read back from the archive decides.
+    wanted_file="$partial/.wanted"
+    listed_file="$partial/.listed"
+    awk '$1 == "K" { k = $2; printf "originals/%s/%s/%s\n", substr(k, 1, 2), substr(k, 3, 2), k }' "$info" > "$wanted_file"
     if compose exec -T app sh -c 'test -d /data/storage/.batches'; then
-        echo ".batches" >> "$present_file"
+        echo ".batches" >> "$wanted_file"
     fi
-    local missing=0 still=0
-    missing="$(awk 'END { print NR }' "$missing_file")"
+    log "file archive"
+    set +e
+    compose exec -T app sh -c "cd /data/storage && $(low_priority) && exec \$p tar --ignore-failed-read -cf - -T -" \
+        < "$wanted_file" 2>"$partial/.tarerr" \
+        | tee >(tar -tf - > "$listed_file"; echo "${PIPESTATUS[0]}" > "$partial/.listrc") \
+        | age -R "$RECIPIENTS" -o "$partial/files.tar.age"
+    rc=("${PIPESTATUS[@]}")
+    wait
+    set -e
+    if [ "${rc[0]}" != 0 ] || [ "${rc[1]}" != 0 ] || [ "${rc[2]}" != 0 ] || [ "$(cat "$partial/.listrc" 2>/dev/null)" != 0 ]; then
+        write_status 1 "file archive failed"
+        die 1 "file archive failed (tar ${rc[0]}, age ${rc[2]}, read back $(cat "$partial/.listrc" 2>/dev/null || echo '?'))"
+    fi
+    local files missing still
+    files="$(awk '/^originals\/[^/]+\/[^/]+\/[^/]+$/ { n++ } END { print n + 0 }' "$listed_file")"
+    awk 'NR == FNR { have[$0] = 1; next } /^originals\// && !($0 in have) { split($0, p, "/"); print p[4] }' \
+        "$listed_file" "$wanted_file" > "$partial/.missing"
+    missing="$(awk 'END { print NR }' "$partial/.missing")"
     if [ "$missing" -gt 0 ]; then
-        # Allowed only for versions deleted after the dump (their file is gone on purpose).
         # Version IDs only (random identifiers, never file names), so the operator can look them up.
         { echo "CREATE TEMP TABLE m (k text);"; echo "COPY m FROM STDIN;";
-          awk -F/ '{ print $4 }' "$missing_file"; echo '\.';
+          cat "$partial/.missing"; echo '\.';
           echo "SELECT v.document_id || ' ' || v.id FROM doc_versions v JOIN m ON m.k = v.storage_key ORDER BY 1;"; } \
             | psql_db > "$partial/.still" || die 1 "could not check the missing files in the database"
         still="$(awk 'END { print NR }' "$partial/.still")"
@@ -433,23 +470,12 @@ run_backup() {
             head -n 20 "$partial/.still" | sed 's/^/  /' >&2
             die 1 "$still original files are missing for versions that still exist (storage damaged); see Troubleshooting in deployment-operations.md"
         fi
-        log "files: $missing versions were deleted during the backup (allowed)"
+        write_status 7 "inconsistent: $missing versions deleted during the backup"
+        die 7 "inconsistent backup discarded: $missing versions in the dump were deleted during the backup"
     fi
-
-    log "file archive"
-    set +e
-    compose exec -T app sh -c "cd /data/storage && $(low_priority) && exec \$p tar -cf - -T -" \
-        < "$present_file" 2>"$partial/.tarerr" \
-        | tee >(tar -tf - | awk '/^originals\//{ n++ } END { print n + 0 }' > "$partial/.count") \
-        | age -R "$RECIPIENTS" -o "$partial/files.tar.age"
-    rc=("${PIPESTATUS[@]}")
-    wait
-    set -e
-    local files
-    files="$(cat "$partial/.count" 2>/dev/null || echo 0)"
-    if [ "${rc[0]}" != 0 ] || [ "${rc[2]}" != 0 ] || [ "$files" != $((versions - missing)) ]; then
-        write_status 1 "file archive failed"
-        die 1 "file archive failed (tar ${rc[0]}, age ${rc[2]}; $files of $((versions - missing)) originals)"
+    if [ "$files" != "$versions" ]; then
+        write_status 1 "file archive incomplete"
+        die 1 "file archive has $files of $versions originals"
     fi
 
     # 3. Manifest and checksums.
@@ -470,18 +496,17 @@ run_backup() {
         echo "  \"documents\": $documents,"
         echo "  \"versions\": $versions,"
         echo "  \"files\": $files,"
-        echo "  \"deleted_during_backup\": $missing,"
         echo "  \"recipients\": $RECIPIENT_COUNT,"
         echo "  \"db_dump_bytes\": $(stat -c %s "$partial/db.dump.age"),"
         echo "  \"files_tar_bytes\": $(stat -c %s "$partial/files.tar.age"),"
         echo "  \"schema_revisions\": [$revisions],"
         printf '  "storage_keys": ['
-        awk -F/ '/^originals\// { printf "%s\"%s\"", (n++ ? ", " : ""), $4 }' "$present_file"
+        awk -F/ '/^originals\/[^/]+\/[^/]+\/[^/]+$/ { printf "%s\"%s\"", (n++ ? ", " : ""), $4 }' "$listed_file"
         echo "]"
         echo "}"
     } > "$partial/manifest.json"
     (cd "$partial" && sha256sum db.dump.age files.tar.age manifest.json > SHA256SUMS)
-    rm -f "$partial"/.dumpinfo "$partial"/.present "$partial"/.missing "$partial"/.count "$partial"/.readrc "$partial"/.still "$partial"/.err "$partial"/.tarerr
+    rm -f "$partial"/.dumpinfo "$partial"/.wanted "$partial"/.listed "$partial"/.listrc "$partial"/.missing "$partial"/.readrc "$partial"/.still "$partial"/.err "$partial"/.tarerr
     chmod 600 "$partial"/*
     if ! verify "$partial" >/dev/null; then
         write_status 4 "verification failed"

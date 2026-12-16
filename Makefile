@@ -47,7 +47,7 @@ lint: lint-workflows lint-shell ## ruff, mypy, import boundaries, GitHub workflo
 .PHONY: lint-shell
 lint-shell: ## Check scripts/*.sh with shellcheck (from the pinned actionlint image)
 	@command -v docker >/dev/null 2>&1 || { echo "Docker is needed for shellcheck (it comes from the actionlint image)."; exit 1; }
-	docker run --rm -v "$(CURDIR):/repo:ro" -w /repo --entrypoint shellcheck $(ACTIONLINT) scripts/*.sh
+	docker run --rm -v "$(CURDIR):/repo:ro" -w /repo --entrypoint shellcheck $(ACTIONLINT) scripts/*.sh tests/ops/fake_tar/tar
 
 lint-workflows: ## Check .github/workflows/*.yml with actionlint (Docker); dependabot.yml: make test
 	@command -v docker >/dev/null 2>&1 || { echo "Docker is needed for actionlint (workflow check). Install Docker, or run the YAML checks alone: uv run pytest tests/unit/test_github_config.py"; exit 1; }
