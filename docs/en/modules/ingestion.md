@@ -1,6 +1,6 @@
 # Module: ingestion
 
-> Applies to: v0.5.1 · Last reviewed: 2026-12-10
+> Applies to: v0.6.0 · Last reviewed: 2026-12-16
 
 ## Scope
 

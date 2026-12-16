@@ -1,6 +1,6 @@
 # Przetwarzanie dokumentów i OCR
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-10
+> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
 
 Jak wgrany plik staje się przeszukiwalnym tekstem. Walidacja uploadu i zapis plików należą do modułu `documents`; opisane tu przetwarzanie należy do modułu `ingestion` (zobacz [modules/ingestion.md](modules/ingestion.md)).
 

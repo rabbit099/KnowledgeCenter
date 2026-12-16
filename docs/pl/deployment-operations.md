@@ -1,6 +1,6 @@
 # Wdrożenie i utrzymanie
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-10
+> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
 
 Wszystko, czego potrzebuje operator: instalacja, konfiguracja, aktualizacje, rollback, backup, odtwarzanie, monitoring.
 

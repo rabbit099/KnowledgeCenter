@@ -1,10 +1,14 @@
 # Dziennik zmian
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-10
+> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
 
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowanie: [SemVer](https://semver.org/lang/pl/).
 
 ## [Unreleased]
+
+## [0.6.0] - 2026-12-16
+
+Faza 5, cykl życia dokumentu: wersje, kategorie, trwałe usuwanie i raport duplikatów, podgląd stron plików PDF. Cztery migracje tylko typu expand, bez reindeksacji (zobacz Uwagi do aktualizacji).
 
 ### Dodano
 - **Wersje** (Faza 5 etap A, ADR-036): „Wgraj nową wersję” na stronie dokumentu (właściciel z `documents.upload` albo `documents.edit_any`) z opcjonalną notatką; historia wersji (numer, data, kto, plik, przetwarzanie, notatka) z „Pobierz” i „Opublikuj tę wersję” dla właściciela i osób z `documents.read_drafts`. Nowa wersja opublikowanego dokumentu czeka: czytelnicy widzą i znajdują opublikowaną wersję, dopóki nowa nie zostanie opublikowana. Przywrócenie starszej wersji = jej ponowna publikacja (bez kopii pliku). Czytelnicy widzą numer i datę publikacji opublikowanej wersji. „Moje dokumenty” oznaczają opublikowane dokumenty, których nowsza wersja czeka na publikację (właściciel i `documents.publish_any`).

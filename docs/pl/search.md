@@ -1,6 +1,6 @@
 # Wyszukiwanie
 
-> Dotyczy: v0.5.1 · Ostatnia aktualizacja: 2026-12-10
+> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
 
 Wyszukiwanie to pełnotekstowe wyszukiwanie PostgreSQL (FTS), a nie OCR. OCR tylko zamienia zeskanowane strony na tekst; potem każdy dokument jest przeszukiwany tak samo.
 

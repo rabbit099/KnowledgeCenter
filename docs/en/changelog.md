@@ -1,10 +1,14 @@
 # Changelog
 
-> Applies to: v0.5.1 · Last reviewed: 2026-12-10
+> Applies to: v0.6.0 · Last reviewed: 2026-12-16
 
 Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.6.0] - 2026-12-16
+
+Phase 5, document lifecycle: versions, categories, permanent deletion and the duplicate report, page previews of PDF files. Four expand-only migrations, no reindex (see Upgrade notes).
 
 ### Added
 - **Versions** (Phase 5 stage A, ADR-036): "Wgraj nową wersję" on the document page (owner with `documents.upload`, or `documents.edit_any`) with an optional note; the version history (number, date, who, file, processing, note) with "Pobierz" and "Opublikuj tę wersję" for the owner and holders of `documents.read_drafts`. A new version of a published document waits: readers keep seeing and finding the published version until the new one is published. Restoring an older version = publishing it again (no copy of the file). Readers see the number and publication date of the published version. "Moje dokumenty" marks published documents whose newer version waits for publication (owner and `documents.publish_any`).
