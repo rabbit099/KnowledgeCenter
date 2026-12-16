@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import time
 import uuid
 from collections.abc import Iterator
@@ -422,6 +423,34 @@ def test_previews_missing_and_the_worker_start(
     monkeypatch.setattr(startup, "enqueue_ocr", lambda *a, **k: None)
     startup.recover(rt)
     assert str(version.id) in queued  # a lost message is sent again
+
+
+def test_previews_missing_renders_again_previews_whose_files_are_gone(
+    app: FastAPI,
+    rt: runtime.Runtime,
+    clients: dict[str, TestClient],
+    migrated: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """After a restore: backups leave derived/ out (ADR-041) but the database says "ready"."""
+    owner = clients["owner"]
+    doc_id = upload(owner, pdf("Odtworzony"), "odtworzony.pdf")
+    version = versions(app, doc_id)[0]
+    assert preview.render(rt, version.id) == Outcome.DONE
+    shutil.rmtree(storage(app).derived_dir(version.storage_key))
+    base = f"/documents/{doc_id}/versions/{version.id}/preview"
+    assert owner.get(f"{base}/1").status_code == 404  # the state alone is not enough
+
+    queued: list[str] = []
+    monkeypatch.setattr(ingestion_tasks, "enqueue_preview", lambda v, s: queued.append(str(v)))
+    _cli_env(monkeypatch, migrated, app.state.settings.storage_dir)
+    assert main(["previews", "--missing"]) == 0
+    out = capsys.readouterr().out
+    assert "files are missing: " in out and str(version.id) in queued
+    assert versions(app, doc_id)[0].preview_status == "pending"
+    assert preview.render(rt, version.id) == Outcome.DONE
+    assert owner.get(f"{base}/1").status_code == 200
 
 
 def test_storage_cleanup_removes_orphaned_previews(

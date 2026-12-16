@@ -532,6 +532,12 @@ def _previews(args: argparse.Namespace) -> int:
         raise _CliError("Give document or version IDs, or --missing (not both).")
     rt = _cli_runtime()
     try:
+        if args.missing:
+            # After a restore the database says "ready" but derived/ is not in the backup.
+            with rt.session_factory.begin() as db:
+                lost = documents.forget_lost_previews(db, rt.settings.storage_dir)
+            if lost:
+                print(f"Previews marked ready whose files are missing: {lost} (rendered again).")
         with rt.session_factory() as db:
             if args.missing:
                 targets = documents.previews.missing(db, failed_too=args.failed)
