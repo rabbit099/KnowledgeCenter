@@ -261,7 +261,9 @@ Use a dedicated SSH key that can write only to that directory on the backup host
 
 **Disk space**: one backup is about the size of the originals plus the compressed dump (smaller than the database: indexes are rebuilt at restore, not stored). Before it starts, the script checks that the estimated size plus `BACKUP_MIN_FREE_MB` is free (otherwise exit code 6, nothing written). With the default retention the local `BACKUP_DIR` holds up to 17 backups: plan 17 × (originals + dump), or keep `BACKUP_DIR` on a separate disk.
 
-**Load**: `pg_dump` and `tar` run with niceness `BACKUP_NICE` and I/O class "idle", `pg_dump` with one process; on the synthetic data of `make smoke` a backup takes 2–3 seconds (time for 20,000 documents: measured in stage E); schedule it at night. Stage E adds a systemd timer; until then cron:
+**Load**: `pg_dump` and `tar` run with niceness `BACKUP_NICE` and I/O class "idle", `pg_dump` with one process; on the synthetic data of `make smoke` a backup takes 2–3 seconds.
+
+**Night window (recommended).** The backup does not block searching, but it slows it down while it runs. Measured with `make perf-backup N=20000` (2026-12-16; synthetic corpus, 25,532 versions, 5.7 GB of files; development machine with an NVMe disk; four people searching at the same time, 800 searches without and 1,105 during the backup): the backup took 125 s; search p50 211 ms → 235 ms and **p95 479 ms → 579 ms** during the backup, above the target of 500 ms (CLAUDE.md section 10). Schedule the backup outside working hours (the example below: 02:15). A backup by hand during the day (e.g. before an update) is fine: searches get about 100 ms slower for the two minutes it takes. Repeat the measurement on the production server before going live: `make perf-backup N=20000` starts its own synthetic projects beside the installation and never touches its data (needs about 3 × 6 GB free and a quiet hour); the time grows with the volume of files. Stage E adds a systemd timer; until then cron:
 
 ```
 15 2 * * * cd /srv/baza-wiedzy && scripts/backup.sh >> /srv/baza-wiedzy/logs/backup.log 2>&1

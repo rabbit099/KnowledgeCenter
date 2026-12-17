@@ -261,7 +261,9 @@ Użyj osobnego klucza SSH, który może pisać tylko do tego katalogu na serwerz
 
 **Miejsce na dysku**: jedna kopia ma mniej więcej rozmiar oryginałów plus skompresowany dump (mniejszy niż baza: indeksy są odbudowywane przy odtwarzaniu, nie zapisywane). Przed startem skrypt sprawdza, czy wolne jest szacowane miejsce plus `BACKUP_MIN_FREE_MB` (inaczej kod 6, nic nie jest zapisane). Przy domyślnej retencji lokalny `BACKUP_DIR` mieści do 17 kopii: zaplanuj 17 × (oryginały + dump) albo trzymaj `BACKUP_DIR` na osobnym dysku.
 
-**Obciążenie**: `pg_dump` i `tar` działają z priorytetem `BACKUP_NICE` i klasą I/O „idle”, `pg_dump` jednym procesem; na syntetycznych danych `make smoke` kopia trwa 2–3 sekundy (czas dla 20 000 dokumentów: pomiar w etapie E); uruchamiaj ją w nocy. Etap E dodaje timer systemd; do tego czasu cron:
+**Obciążenie**: `pg_dump` i `tar` działają z priorytetem `BACKUP_NICE` i klasą I/O „idle”, `pg_dump` jednym procesem; na syntetycznych danych `make smoke` kopia trwa 2–3 sekundy.
+
+**Okno nocne (zalecane).** Kopia nie blokuje wyszukiwania, ale spowalnia je w czasie trwania. Pomiar `make perf-backup N=20000` (2026-12-16; syntetyczny korpus, 25 532 wersji, 5,7 GB plików; maszyna deweloperska z dyskiem NVMe; cztery osoby szukające jednocześnie, 800 wyszukiwań bez kopii i 1105 w jej trakcie): kopia trwała 125 s; p50 wyszukiwania 211 ms → 235 ms, a **p95 479 ms → 579 ms** w trakcie kopii, powyżej celu 500 ms (CLAUDE.md sekcja 10). Planuj kopię poza godzinami pracy (przykład niżej: 02:15). Kopia ręczna w ciągu dnia (np. przed aktualizacją) jest w porządku: wyszukiwania zwalniają o około 100 ms na dwie minuty jej trwania. Powtórz pomiar na serwerze produkcyjnym przed startem: `make perf-backup N=20000` uruchamia własne syntetyczne projekty obok instalacji i nigdy nie dotyka jej danych (potrzebuje około 3 × 6 GB wolnego miejsca i spokojnej godziny); czas rośnie z objętością plików. Etap E dodaje timer systemd; do tego czasu cron:
 
 ```
 15 2 * * * cd /srv/baza-wiedzy && scripts/backup.sh >> /srv/baza-wiedzy/logs/backup.log 2>&1
