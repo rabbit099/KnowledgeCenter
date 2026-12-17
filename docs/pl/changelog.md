@@ -14,7 +14,7 @@ Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowan
 - CLI: `baza-wiedzy schema-compare`, `storage-cleanup --dry-run` (liczy też wersje bez pliku oryginału), `reprocess --after-restore`.
 
 ### Zmieniono
-- `backup.sh` zgłasza nieoczekiwany błąd z numerem wiersza, a przy nieudanym dumpie pierwsze wiersze komunikatu PostgreSQL; nie kończy się już błędem przy bazie bez plików albo bez wstrzymanych duplikatów ani przy dużej bazie (strumień czytający klucze plików przestawał czytać za wcześnie).
+- `backup.sh` zgłasza nieoczekiwany błąd z numerem wiersza, a przy nieudanym dumpie pierwsze wiersze komunikatu PostgreSQL; nie kończy się już błędem przy bazie bez plików albo bez wstrzymanych duplikatów ani przy dużej bazie (strumień czytający klucze plików przestawał czytać za wcześnie); `backup.sh verify --identity` z tego samego powodu nie zawodzi już przy dużym dumpie, a `restore.sh` też doczytuje dump do końca. `make smoke` wykonuje kopię 30 000 dodatkowych wersji z jednobajtowymi plikami, żeby taki błąd wychodził w CI.
 - `baza-wiedzy previews --missing` renderuje też ponownie podglądy oznaczone jako gotowe, których plików brakuje (po odtworzeniu: kopie pomijają podglądy).
 - Dependabot: wpis `uv` też ma 14-dniową karencję (ADR-035), teraz sprawdzaną testem dla każdego wpisu.
 

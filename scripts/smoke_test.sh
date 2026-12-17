@@ -805,9 +805,47 @@ while IFS= read -r name; do
     esac
 done < "$BK_WORK/names"
 echo "    output, manifest and status.json: no file names or titles"
+# A large store without gigabytes (regression, Phase 6 stage B): 30,000 versions with one-byte
+# files and text parts behind them in the dump. pg_restore, which reads the storage keys from
+# the dump stream, stops reading after doc_versions; the data after it (ing_parts, srch_*) used
+# to break tee with SIGPIPE ("database dump failed"), which the small corpus above never shows.
+compose exec -T app sh -c "mkdir -p /data/storage/originals/${GONE:0:2}/${GONE:2:2} && printf x > /data/storage/originals/${GONE:0:2}/${GONE:2:2}/$GONE"
+LARGE=30000
+psql_app "
+WITH d AS (SELECT id, owner_id FROM doc_documents ORDER BY created_at LIMIT 1),
+     v AS (
+        INSERT INTO doc_versions (id, document_id, version_no, kind, original_filename, size_bytes,
+                                  sha256, storage_key, uploaded_by, processing_status)
+        SELECT gen_random_uuid(), d.id, 100000 + g, 'txt', 'syn-' || g || '.txt', 1,
+               md5(g::text) || md5(g::text), replace(gen_random_uuid()::text, '-', ''), d.owner_id, 'done'
+        FROM d, generate_series(1, $LARGE) AS g
+        RETURNING id)
+INSERT INTO ing_parts (version_id, seq, part_type, origin, chunk_no, language, text, char_count)
+SELECT v.id, 1, 'body', '[]'::jsonb, 1, 'pl', t.s, length(t.s)
+FROM v, LATERAL (SELECT string_agg(md5(random()::text), ' ') AS s FROM generate_series(1, 12)) AS t;
+" >/dev/null
+psql_app "SELECT storage_key FROM doc_versions WHERE version_no > 100000" \
+    | compose exec -T app python -c '
+import os, sys
+for key in sys.stdin.read().split():
+    d = f"/data/storage/originals/{key[:2]}/{key[2:4]}"
+    os.makedirs(d, exist_ok=True)
+    with open(f"{d}/{key}", "wb") as f:
+        f.write(b"x")
+'
+TOTAL="$(psql_app "SELECT count(*) FROM doc_versions")"
+sleep 1
+bk_expect "a backup of $LARGE more versions with tiny files and text behind them in the dump" 0 backup
+NEWEST="$(find "$BK_WORK/backups" -mindepth 1 -maxdepth 1 -type d -name '2*' -printf '%f\n' | sort | tail -n 1)"
+GOT="$(sed -n 's/^  "versions": \([0-9]*\),$/\1/p' "$BK_WORK/backups/$NEWEST/manifest.json")"
+GOT_FILES="$(sed -n 's/^  "files": \([0-9]*\),$/\1/p' "$BK_WORK/backups/$NEWEST/manifest.json")"
+[ "$GOT" = "$TOTAL" ] && [ "$GOT_FILES" = "$TOTAL" ] \
+    || { echo "FAILED: large store: manifest has $GOT versions and $GOT_FILES files, the database $TOTAL"; exit 1; }
+bk_expect "verify of the large backup" 0 backup verify "$BK_WORK/backups/$NEWEST" --identity "$BK_WORK/keys/admin.key"
+echo "    large store: $TOTAL versions and files in the backup"
 
 expect "logout" 303 "$(status -X POST "$BASE/logout" --data-urlencode "csrf_token=$(token /)")"
 expect "admin panel after logout" 303 "$(status "$BASE/admin/users")"
 rm -f "$JAR"
-echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, category filter and facet, hard deletion of a version, PDF preview, no search phrase in logs, encrypted backup with verification, logout"
+echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, category filter and facet, hard deletion of a version, PDF preview, no search phrase in logs, encrypted backup with verification (also of 30,000 versions), logout"
 exit 0

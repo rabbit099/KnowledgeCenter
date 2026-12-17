@@ -208,7 +208,7 @@ tables="$(echo "SELECT count(*) FROM information_schema.tables WHERE table_schem
 log "database"
 set +e
 age -d -i "$IDENTITY" "$BACKUP/db.dump.age" \
-    | compose exec -T db sh -c 'exec pg_restore -U postgres -d "$APP_DB_NAME" --no-owner --role "$APP_DB_USER" --single-transaction --exit-on-error' \
+    | compose exec -T db sh -c 'pg_restore -U postgres -d "$APP_DB_NAME" --no-owner --role "$APP_DB_USER" --single-transaction --exit-on-error; rc=$?; cat > /dev/null; exit $rc' \
     2> "${XDG_RUNTIME_DIR:-/tmp}/restore-$PROJECT.err"
 rc=("${PIPESTATUS[@]}")
 set -e

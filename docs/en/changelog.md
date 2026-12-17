@@ -14,7 +14,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 - CLI: `baza-wiedzy schema-compare`, `storage-cleanup --dry-run` (also counts versions without their original file), `reprocess --after-restore`.
 
 ### Changed
-- `backup.sh` reports an unexpected failure with its line, and the first lines of PostgreSQL's message when the dump fails; it no longer fails on a database without files or held duplicates, or on a large database (the stream that reads the storage keys stops reading early).
+- `backup.sh` reports an unexpected failure with its line, and the first lines of PostgreSQL's message when the dump fails; it no longer fails on a database without files or held duplicates, or on a large database (the stream that reads the storage keys stops reading early); `backup.sh verify --identity` no longer fails on a large dump for the same reason, and `restore.sh` drains the dump too. `make smoke` backs up 30,000 extra versions with one-byte files to catch this kind of failure in CI.
 - `baza-wiedzy previews --missing` also renders again previews marked ready whose files are missing (after a restore: backups leave the previews out).
 - Dependabot: the `uv` entry also has the 14-day cooldown (ADR-035), now checked for every entry by a test.
 

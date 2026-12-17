@@ -224,7 +224,7 @@ prune() {  # prune <dry-run 0|1>
 
 # --- status -------------------------------------------------------------------------------
 json_field() {  # json_field <file> <name>: a top-level string or number value
-    sed -n "s/^  \"$2\": \"\{0,1\}\([^\",]*\)\"\{0,1\},\{0,1\}$/\1/p" "$1" | head -n 1
+    sed -n "s/^  \"$2\": \"\{0,1\}\([^\",]*\)\"\{0,1\},\{0,1\}$/\1/p" "$1" | awk 'NR == 1'  # reads all: no SIGPIPE
 }
 
 write_status() {  # write_status <exit code> <message> [backup dir] [size bytes] [remote]
@@ -290,8 +290,13 @@ verify() {  # verify <dir>: 0 or 4
     fi
     [ -r "$IDENTITY" ] || { log "verify: cannot read the identity file"; return 4; }
     local entries tables expected
-    if ! tables="$(age -d -i "$IDENTITY" "$dir/db.dump.age" | docker run --rm -i --entrypoint pg_restore \
-            "$(json_field "$dir/manifest.json" db_image)" --list 2>/dev/null | awk '/ TABLE DATA /{n++} END{print n+0}')"; then
+    # pg_restore --list reads only the table of contents at the start of the dump; the rest is
+    # drained, or age dies of SIGPIPE on a large dump (caught by the large-store smoke test).
+    local db_image
+    db_image="$(json_field "$dir/manifest.json" db_image)"
+    if ! tables="$(age -d -i "$IDENTITY" "$dir/db.dump.age" \
+            | { docker run --rm -i --entrypoint pg_restore "$db_image" --list 2>/dev/null; rc=$?; cat > /dev/null; exit "$rc"; } \
+            | awk '/ TABLE DATA /{n++} END{print n+0}')"; then
         log "verify: the database dump cannot be decrypted or read"
         return 4
     fi
