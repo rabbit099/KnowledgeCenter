@@ -83,7 +83,7 @@ def worker(app: FastAPI, rt: runtime.Runtime) -> Iterator[dramatiq.Worker]:
     # Imported here, not at the top: importing it while collecting would hide such a leak.
     from baza_wiedzy.modules.ingestion import routes as ingestion_routes
 
-    assert ingestion_routes.enqueue is tasks.enqueue, "a test leaked a patched enqueue"
+    assert vars(ingestion_routes)["enqueue"] is tasks.enqueue, "a test leaked a patched enqueue"
     broker = setup_broker(rt.settings, rt.registry)
     worker = dramatiq.Worker(broker, worker_threads=1, worker_timeout=100)
     worker.start()
