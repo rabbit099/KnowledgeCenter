@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared by backup.sh, restore.sh, update.sh and rollback.sh (sourced, never run on its own).
+# Shared by the operations scripts in scripts/ (sourced, never run on its own).
 #
 # One operations lock per Compose project (ADR-043): a backup, a restore, an update and a
 # rollback of the same project never run at the same time. It is a file in BW_LOCK_DIR
@@ -24,4 +24,16 @@ ops_lock() {  # ops_lock <project>: 0 locked (or inherited), 1 another operation
     umask "$old"
     flock -n 8 || return 1
     export BW_OPS_LOCK_HELD="$file"
+}
+
+ops_env_value() {  # ops_env_value <env file> <NAME> <default>: one line of the env file, never sourced
+    local value
+    value="$(awk -v n="$2" '
+        index($0, n "=") == 1 { v = substr($0, length(n) + 2) }
+        END {
+            sub(/^[ \t]+/, "", v); sub(/[ \t\r]+$/, "", v)
+            if (v ~ /^".*"$/ || v ~ /^\x27.*\x27$/) v = substr(v, 2, length(v) - 2)
+            printf "%s", v
+        }' "$1" 2>/dev/null)"
+    printf '%s' "${value:-$3}"
 }

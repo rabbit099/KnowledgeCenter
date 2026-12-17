@@ -1,0 +1,12 @@
+# Rendered by scripts/install_schedule.sh (Phase 6 stage E); do not edit the installed copy.
+[Unit]
+Description=Baza Wiedzy (@PROJECT@): values for Zabbix (@ON_CALENDAR@)
+Documentation=file:@DIR@/docs/en/deployment-operations.md
+
+[Timer]
+OnCalendar=@ON_CALENDAR@
+Persistent=false
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

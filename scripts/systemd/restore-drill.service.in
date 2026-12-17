@@ -1,0 +1,16 @@
+# Rendered by scripts/install_schedule.sh (Phase 6 stage E); do not edit the installed copy.
+[Unit]
+Description=Baza Wiedzy (@PROJECT@): restore test of the newest backup in a separate project (scripts/restore_drill.sh)
+Documentation=file:@DIR@/docs/en/deployment-operations.md
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@DIR@
+ExecStart=@DIR@/scripts/restore_drill.sh --env-file @ENV_FILE@ --project @PROJECT@
+StandardOutput=append:@DIR@/logs/restore-drill.log
+StandardError=append:@DIR@/logs/restore-drill.log
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=4h

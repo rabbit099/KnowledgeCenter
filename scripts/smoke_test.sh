@@ -844,8 +844,41 @@ GOT_FILES="$(sed -n 's/^  "files": \([0-9]*\),$/\1/p' "$BK_WORK/backups/$NEWEST/
 bk_expect "verify of the large backup" 0 backup verify "$BK_WORK/backups/$NEWEST" --identity "$BK_WORK/keys/admin.key"
 echo "    large store: $TOTAL versions and files in the backup"
 
+echo "==> Operations (stage E): monitor.sh collect/get, storage_cleanup.sh, restore_drill.sh guard"
+ops() { BACKUP_DIR="$BK_WORK/backups" MONITOR_FILE="$BK_WORK/metrics.json" RESTORE_DRILL_STATUS="$BK_WORK/drill.json" \
+    BW_LOCK_DIR="$BK_WORK" "$@"; }
+bk_expect "monitor.sh collect (every value readable)" 0 ops ./scripts/monitor.sh collect --env-file "$ENV_FILE" --project "$PROJECT"
+metric() { ops ./scripts/monitor.sh get "$1"; }
+[ "$(metric ready_http)" = 200 ] && [ "$(metric ready_ok_checks)" = 5 ] \
+    || { echo "FAILED: monitor.sh: ready_http $(metric ready_http), ready_ok_checks $(metric ready_ok_checks)"; exit 1; }
+[ "$(metric backup_age_seconds)" -lt 900 ] && [ "$(metric backup_last_exit_code)" = 0 ] \
+    || { echo "FAILED: monitor.sh backup values"; exit 1; }
+[ "$(metric size_originals_bytes)" -gt 0 ] && [ "$(metric queue_ocr_dead)" -ge 0 ] && [ "$(metric restore_drill_age_seconds)" = -1 ] \
+    || { echo "FAILED: monitor.sh sizes, queues or drill"; exit 1; }
+[ "$(stat -c %a "$BK_WORK/metrics.json")" = 644 ] || { echo "FAILED: metrics.json is not 0644"; exit 1; }
+if awk 'NR > 1 && $0 != "}" && $0 !~ /^  "[a-z0-9_]+": -?[0-9]+,?$/ { bad = 1 } END { exit !bad }' "$BK_WORK/metrics.json"; then
+    echo "FAILED: metrics.json holds something else than numbers"; exit 1
+fi
+bk_expect "monitor.sh get of an unknown key" 1 ops ./scripts/monitor.sh get no_such_key
+echo "    metrics: $(ops ./scripts/monitor.sh keys | awk 'END { print NR }') values, /ready $(metric ready_ok_checks)/5, queue ocr waiting $(metric queue_ocr_waiting)"
+bk_expect "storage_cleanup.sh --dry-run" 0 ops ./scripts/storage_cleanup.sh --dry-run --env-file "$ENV_FILE" --project "$PROJECT"
+bk_expect "storage_cleanup.sh" 0 ops ./scripts/storage_cleanup.sh --env-file "$ENV_FILE" --project "$PROJECT"
+( exec 8>>"$BK_WORK/baza-wiedzy-ops-$PROJECT.lock"; flock 8; sleep 15 ) &
+LOCK_PID=$!
+sleep 1
+bk_expect "storage_cleanup.sh during a backup, restore, update or rollback" 5 \
+    ops ./scripts/storage_cleanup.sh --env-file "$ENV_FILE" --project "$PROJECT"
+kill "$LOCK_PID" 2>/dev/null || true; wait "$LOCK_PID" 2>/dev/null || true
+bk_expect "restore_drill.sh named like the installation" 2 \
+    ops env RESTORE_DRILL_PROJECT="$PROJECT" RESTORE_DRILL_IDENTITY="$BK_WORK/keys/admin.key" \
+    ./scripts/restore_drill.sh --env-file "$ENV_FILE" --project "$PROJECT"
+bk_expect "restore_drill.sh --dry-run" 0 ops env RESTORE_DRILL_IDENTITY="$BK_WORK/keys/admin.key" \
+    ./scripts/restore_drill.sh --dry-run --env-file "$ENV_FILE" --project "$PROJECT"
+[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT-drill")" ] \
+    || { echo "FAILED: the drill dry run started containers"; exit 1; }
+
 expect "logout" 303 "$(status -X POST "$BASE/logout" --data-urlencode "csrf_token=$(token /)")"
 expect "admin panel after logout" 303 "$(status "$BASE/admin/users")"
 rm -f "$JAR"
-echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, category filter and facet, hard deletion of a version, PDF preview, no search phrase in logs, encrypted backup with verification (also of 30,000 versions), logout"
+echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, category filter and facet, hard deletion of a version, PDF preview, no search phrase in logs, encrypted backup with verification (also of 30,000 versions), metrics, storage cleanup and drill guard, logout"
 exit 0

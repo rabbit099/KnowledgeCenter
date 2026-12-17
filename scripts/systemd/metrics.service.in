@@ -1,0 +1,14 @@
+# Rendered by scripts/install_schedule.sh (Phase 6 stage E); do not edit the installed copy.
+[Unit]
+Description=Baza Wiedzy (@PROJECT@): values for Zabbix (scripts/monitor.sh collect)
+Documentation=file:@DIR@/docs/en/deployment-operations.md
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@DIR@
+ExecStart=@DIR@/scripts/monitor.sh collect --env-file @ENV_FILE@ --project @PROJECT@
+StandardOutput=null
+StandardError=journal
+TimeoutStartSec=4min

@@ -1,0 +1,15 @@
+# Rendered by scripts/install_schedule.sh (Phase 6 stage E); do not edit the installed copy.
+[Unit]
+Description=Baza Wiedzy (@PROJECT@): nightly backup (scripts/backup.sh, ADR-041)
+Documentation=file:@DIR@/docs/en/deployment-operations.md
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@DIR@
+ExecStart=@DIR@/scripts/backup.sh --env-file @ENV_FILE@ --project @PROJECT@
+StandardOutput=append:@DIR@/logs/backup.log
+StandardError=append:@DIR@/logs/backup.log
+# backup.sh lowers its own CPU and I/O priority (BACKUP_NICE, idle I/O class).
+TimeoutStartSec=6h

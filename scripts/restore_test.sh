@@ -13,6 +13,8 @@
 #   5. tests/ops/restore_check.py check on the target: same searches for three roles, versions,
 #      categories, previews, audit; the reconciliation (queued work processed, index refreshed,
 #      previews rendered again, the deleted file removed again)
+#   6. restore_drill.sh (the periodic restore test of stage E) on the source: guard, dry run, a
+#      real drill into <source>-drill that is removed afterwards, the source unchanged
 # Everything (both projects, volumes, keys, backups) is removed at the end; RESTORE_TEST_KEEP=1
 # keeps a passing run for inspection.
 set -euo pipefail
@@ -83,6 +85,7 @@ cleanup() {
     fi
     src down -v --remove-orphans >/dev/null 2>&1 || true
     dst down -v --remove-orphans >/dev/null 2>&1 || true
+    docker compose -p "$SRC-drill" -f docker-compose.yml --env-file "$WORK/src.env" down -v --remove-orphans >/dev/null 2>&1 || true
     rm -rf "$WORK"
     exit "$status"
 }
@@ -182,4 +185,30 @@ grep "removing the database, files and queue" "$WORK/restore.log" >/dev/null \
 step "Target: compare with the source, reconciliation"
 checker "$DST" "$WORK/dst.env" check
 
-step "Restore test passed: backup ${BACKUP_SECONDS} s, restore ${RESTORE_SECONDS} s, whole test $(( $(date +%s) - STARTED )) s"
+step "restore_drill.sh: the newest backup of the source into $SRC-drill (the periodic restore test)"
+dst down -v --remove-orphans >/dev/null 2>&1  # memory for the drill; the target is checked
+drill() {
+    BACKUP_DIR="$WORK/backups" RESTORE_DRILL_IDENTITY="$WORK/keys/spare.key" RESTORE_DRILL_STATUS="$WORK/drill.json" \
+        RESTORE_DRILL_PROJECT="${DRILL_NAME:-}" RESTORE_DRILL_HTTP_PORT=18380 RESTORE_DRILL_HTTPS_PORT=18743 \
+        RESTORE_DRILL_DOCKER_SUBNET=172.30.89.0/24 RESTORE_DRILL_BACKEND_SUBNET=172.30.91.0/24 \
+        RESTORE_DRILL_PROXY_IP=172.30.89.10 ./scripts/restore_drill.sh --env-file "$WORK/src.env" --project "$SRC" "$@"
+}
+drill_left() { { docker ps -aq --filter "label=com.docker.compose.project=$SRC-drill"; docker volume ls -q --filter "label=com.docker.compose.project=$SRC-drill"; } | awk 'END { print NR }'; }
+DRILL_NAME="$SRC" expect "a drill project named like the installation" 2 drill
+DRILL_NAME="$SRC-copy" expect "a drill project not named <name>-drill" 2 drill
+expect "drill dry run" 0 drill --dry-run
+[ "$(drill_left)" = 0 ] || { echo "FAILED: the drill dry run created containers or volumes"; exit 1; }
+# shellcheck disable=SC2016  # $APP_DB_NAME is expanded inside the db container
+src_versions() { src exec -T db sh -c 'psql -X -t -A -U postgres -d "$APP_DB_NAME" -c "SELECT count(*) FROM doc_versions"'; }
+SRC_DOCS="$(src_versions)"
+DRILL_STARTED="$(date +%s)"
+expect "drill" 0 drill
+DRILL_SECONDS=$(( $(date +%s) - DRILL_STARTED ))
+[ "$(drill_left)" = 0 ] || { echo "FAILED: the drill left containers or volumes of $SRC-drill"; exit 1; }
+grep '"last_exit_code": 0,' "$WORK/drill.json" >/dev/null || { echo "FAILED: restore-drill status"; cat "$WORK/drill.json"; exit 1; }
+[ "$(src_versions)" = "$SRC_DOCS" ] \
+    || { echo "FAILED: the drill changed the source"; exit 1; }
+src ps --status running --services | awk '$0 == "app" { f = 1 } END { exit !f }' || { echo "FAILED: the source app stopped"; exit 1; }
+echo "    drill: restored and removed in $DRILL_SECONDS s; source unchanged"
+
+step "Restore test passed: backup ${BACKUP_SECONDS} s, restore ${RESTORE_SECONDS} s, drill ${DRILL_SECONDS} s, whole test $(( $(date +%s) - STARTED )) s"

@@ -1,0 +1,10 @@
+# Alternative to the systemd timers (scripts/install_schedule.sh), e.g. as /etc/cron.d/baza-wiedzy
+# (root, mode 644; adjust the directory and the times). Phase 6 stage E, deployment-operations.md.
+# Night window: the backup slows searching down while it runs (measured), so 02:15.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+15 2 * * *   root  cd /srv/baza-wiedzy && scripts/backup.sh >> logs/backup.log 2>&1
+30 3 * * 0   root  cd /srv/baza-wiedzy && scripts/storage_cleanup.sh >> logs/storage-cleanup.log 2>&1
+*/5 * * * *  root  cd /srv/baza-wiedzy && scripts/monitor.sh collect > /dev/null 2>> logs/metrics.err
+# Optional restore test (off by default; costs disk and CPU, see the docs): first Sunday 04:30.
+#30 4 1-7 * * root  [ "$(date +\%u)" = 7 ] && cd /srv/baza-wiedzy && scripts/restore_drill.sh >> logs/restore-drill.log 2>&1
