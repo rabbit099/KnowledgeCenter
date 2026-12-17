@@ -184,7 +184,7 @@ Status: accepted (2026-11-20). Phase 3, stage D. The author (owner) of a documen
 
 **Alternatives.** Restoring over a running installation (faster in an emergency, but one wrong argument destroys the live data; a stopped target with `--force-overwrite` covers the real case); backing up Redis (the queue would come back with jobs of versions that changed after the dump; reconciliation from the database is the source of truth either way); upgrading the dump during the restore (see (2)).
 
-**Consequences.** A restore of an older backup needs the images of its release (GHCR keeps every tag; offline servers keep the offline bundle of each release in use). The restore takes the time of a full search-check and the previews of every PDF (measured RTO in deployment-operations.md, Restore). The CI restore test adds a few minutes to every release.
+**Consequences.** A restore of an older backup needs the images of its release: GHCR keeps every tag, and offline servers keep the offline bundle of each release in use. Images and offline bundles of every release that a kept backup may come from (the backup retention: up to 6 months, ADR-041) are never deleted — neither from GHCR nor from the server — until the last backup of that release has been rotated away (decided 2026-12-17). The restore takes the time of a full search-check and the previews of every PDF (measured RTO in deployment-operations.md, Restore). The CI restore test adds a few minutes to every release.
 
 ## Assumptions
 

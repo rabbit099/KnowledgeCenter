@@ -184,7 +184,7 @@ Status: przyjęta (2026-11-20). Faza 3, etap D. Autor (właściciel) dokumentu j
 
 **Alternatywy.** Odtwarzanie na działającą instalację (szybsze w awarii, ale jeden błędny argument niszczy żywe dane; zatrzymany cel z `--force-overwrite` pokrywa rzeczywisty przypadek); kopia Redis (kolejka wróciłaby z zadaniami wersji zmienionych po dumpie; uzgadnianie z bazy i tak jest źródłem prawdy); aktualizacja dumpa w trakcie odtwarzania (zobacz (2)).
 
-**Skutki.** Odtworzenie starszej kopii wymaga obrazów jej wydania (GHCR przechowuje każdy tag; serwery offline trzymają paczkę offline każdego używanego wydania). Odtwarzanie trwa tyle, co pełny search-check i podglądy każdego PDF (zmierzone RTO w deployment-operations.md, Odtwarzanie). Test odtwarzania w CI dodaje kilka minut do każdego wydania.
+**Skutki.** Odtworzenie starszej kopii wymaga obrazów jej wydania: GHCR przechowuje każdy tag, a serwery offline trzymają paczkę offline każdego używanego wydania. Obrazów i paczek offline wydań, z których może pochodzić przechowywana kopia (retencja kopii: do 6 miesięcy, ADR-041), nie usuwa się — ani z GHCR, ani z serwera — dopóki ostatnia kopia tego wydania nie wypadnie z retencji (decyzja 2026-12-17). Odtwarzanie trwa tyle, co pełny search-check i podglądy każdego PDF (zmierzone RTO w deployment-operations.md, Odtwarzanie). Test odtwarzania w CI dodaje kilka minut do każdego wydania.
 
 ## Założenia
 
