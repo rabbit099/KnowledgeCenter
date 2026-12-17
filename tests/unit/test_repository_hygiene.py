@@ -29,13 +29,31 @@ def _git_index_modes(pattern: str) -> dict[str, str]:
     return modes
 
 
+EXECUTABLES = ("scripts/*.sh", "tests/ops/fake_tar/tar")
+
+
 def test_shell_scripts_are_executable_in_git() -> None:
     # A script committed as 100644 runs locally (the disk keeps +x) but fails in CI with
-    # "Permission denied". Fix with: git update-index --chmod=+x scripts/<name>.sh
-    modes = _git_index_modes("scripts/*.sh")
+    # "Permission denied". Happened twice in Phase 6 on WSL with core.fileMode=false (the index
+    # ignores the disk's +x). Fix with: git update-index --chmod=+x <path>. Also a pre-commit
+    # hook (.pre-commit-config.yaml), so it fails before the commit, not only in CI.
+    modes: dict[str, str] = {}
+    for pattern in EXECUTABLES:
+        modes |= _git_index_modes(pattern)
     assert modes, "no scripts/*.sh found in the git index"
     wrong = {path: mode for path, mode in modes.items() if mode != "100755"}
     assert not wrong, f"not executable in git (expected 100755): {wrong}"
+
+
+def test_new_shell_scripts_are_executable_on_disk() -> None:
+    # Not yet in the index: they must carry +x on disk, so that `git add` records 100755
+    # (with core.fileMode=true; with false, use git add --chmod=+x).
+    tracked = set().union(*(_git_index_modes(p) for p in EXECUTABLES))
+    on_disk = {
+        str(path.relative_to(ROOT)) for pattern in EXECUTABLES for path in ROOT.glob(pattern)
+    }
+    wrong = sorted(p for p in on_disk - tracked if not (ROOT / p).stat().st_mode & 0o100)
+    assert not wrong, f"not executable on disk (chmod +x): {wrong}"
 
 
 def test_env_example_lists_every_setting() -> None:
