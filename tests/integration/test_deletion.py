@@ -47,6 +47,7 @@ from baza_wiedzy.modules.documents.models import (
 )
 from baza_wiedzy.modules.documents.storage import LocalStorage
 from baza_wiedzy.modules.ingestion import pipeline
+from baza_wiedzy.modules.ingestion import routes as ingestion_routes
 from baza_wiedzy.modules.ingestion import tasks as ingestion_tasks
 from baza_wiedzy.modules.ingestion.models import OutboxEntry, Part, Result
 from baza_wiedzy.modules.search import indexer
@@ -64,7 +65,10 @@ def word() -> str:
 @pytest.fixture(scope="module")
 def app(migrated: Settings) -> Iterator[FastAPI]:
     with pytest.MonkeyPatch.context() as patch:
+        # routes.py binds `enqueue` when it is first imported; it is imported above, before
+        # this patch, and patched here too, so no test after this module gets the stub.
         patch.setattr(ingestion_tasks, "enqueue", lambda *a, **k: None)
+        patch.setattr(ingestion_routes, "enqueue", lambda *a, **k: None)
         patch.setattr(search_tasks.refresh_document, "send", lambda *a, **k: None)
         app = create_app(
             migrated.model_copy(update={"db_pool_size": 4, "db_max_overflow": 0}),

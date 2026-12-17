@@ -78,6 +78,12 @@ def rt(settings: Settings) -> Iterator[runtime.Runtime]:
 
 @pytest.fixture
 def worker(app: FastAPI, rt: runtime.Runtime) -> Iterator[dramatiq.Worker]:
+    # A test that patched `tasks.enqueue` while routes.py was first imported would leave the
+    # stub in the routes for the rest of the session ("Przetwórz ponownie" queues nothing).
+    # Imported here, not at the top: importing it while collecting would hide such a leak.
+    from baza_wiedzy.modules.ingestion import routes as ingestion_routes
+
+    assert ingestion_routes.enqueue is tasks.enqueue, "a test leaked a patched enqueue"
     broker = setup_broker(rt.settings, rt.registry)
     worker = dramatiq.Worker(broker, worker_threads=1, worker_timeout=100)
     worker.start()
