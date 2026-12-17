@@ -1,6 +1,6 @@
 # Module: search
 
-> Applies to: v0.6.0 · Last reviewed: 2026-12-16
+> Applies to: v0.7.0 · Last reviewed: 2026-12-17
 
 ## Scope
 

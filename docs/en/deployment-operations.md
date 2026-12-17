@@ -1,17 +1,17 @@
 # Deployment and operations
 
-> Applies to: v0.6.0 · Last reviewed: 2026-12-17
+> Applies to: v0.7.0 · Last reviewed: 2026-12-17
 
 Everything an operator needs: installing, configuring, updating, rolling back, backing up, restoring, monitoring.
 
 ## Requirements
 
-- Linux server with Docker Engine and the Docker Compose plugin.
+- Linux server (Ubuntu 24.04 LTS tested in CI) with Docker Engine 29+ (containerd image store) and the Docker Compose plugin; on the host `git`, `age`, `flock` (util-linux), `curl`, `logrotate` and systemd for the timers. Step by step: [installation.md](installation.md).
 - Access to `ghcr.io` (or the offline procedure below).
 - A DNS name for the application and a TLS certificate (internal CA or Let's Encrypt — to be decided).
 - Reachability of the domain controller over LDAPS (port 636) and a service account for LDAP reads.
 - Recommended size: 4 vCPU and 8 GB of memory; the defaults are sized for it ([Memory and CPU budget](#memory-and-cpu-budget-8-gb--4-vcpu)). OCR is the largest consumer: on fewer cores lower `OCR_CPUS` and `OCR_JOBS`.
-- Disk space: for documents (originals + derived copies + database). Plan 3× the size of the uploaded files as a starting point. Page previews of PDF files (ADR-039) add about 110 KB per text page and 200 KB per scanned page (at most 30 pages per version), about 0.6 MB per PDF version on average: plan 0.6 GB per 1,000 PDF versions (`make perf-preview`; ADR-039).
+- Disk space: for documents (originals + derived copies + database). Plan 3× the size of the uploaded files as a starting point; backups need their own space (`BACKUP_DIR`, Backup), the optional restore drill twice the size of a backup in Docker's directory while it runs. Page previews of PDF files (ADR-039) add about 110 KB per text page and 200 KB per scanned page (at most 30 pages per version), about 0.6 MB per PDF version on average: plan 0.6 GB per 1,000 PDF versions (`make perf-preview`; ADR-039).
 
 ## Layout on the server
 
@@ -332,7 +332,7 @@ Not in the backup on purpose: Redis (only the job queue; after a restore unfinis
 
 ## Restore
 
-`scripts/restore.sh` (Phase 6 stage B, ADR-041) restores a backup of `backup.sh` into an **empty** installation: a new machine, or a separate Compose project on the same machine (`--project`, with its own env file: other `DOCKER_SUBNET`, `BACKEND_SUBNET`, `PROXY_IP` and ports). It never overwrites a running installation.
+`scripts/restore.sh` (Phase 6 stage B, ADR-042) restores a backup of `backup.sh` into an **empty** installation: a new machine, or a separate Compose project on the same machine (`--project`, with its own env file: other `DOCKER_SUBNET`, `BACKEND_SUBNET`, `PROXY_IP` and ports). It never overwrites a running installation.
 
 ```
 scripts/restore.sh <backup dir> --dry-run [--env-file F] [--project P]        # the plan and every check, no change

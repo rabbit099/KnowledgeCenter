@@ -1,6 +1,6 @@
 # Baza Wiedzy — Documentation (English)
 
-> Applies to: v0.6.0 · Last reviewed: 2026-12-17
+> Applies to: v0.7.0 · Last reviewed: 2026-12-17
 
 Baza Wiedzy ("Knowledge Base", working name) is an internal web application. People upload documents (PDF, DOCX, DOC, TXT, EML, MSG); the system reads their text (OCR for scans) and finds documents containing a typed phrase. It runs in Docker on a Linux server.
 
@@ -80,13 +80,13 @@ Tick items when they are finished and documented.
 - [x] Duplicate handling and permanent deletion of versions and documents (stage C, ADR-038)
 
 ### Phase 6 — Operations
-- [ ] Release workflow (tags → GHCR)
+- [x] Release workflow (tags → GHCR)
 - [x] `update.sh`, `rollback.sh`
 - [x] `backup.sh`, `restore.sh`, restore test procedure
 - [x] `update.sh`, `backup.sh`, `restore.sh` cover `ocr-worker` (stopped during migrations and restore) and `/data/storage/.batches/` (in the files backup), as described in deployment-operations.md since 0.5.0
 - [x] `update.sh` recreates `worker` (and `ocr-worker`) together with `app`, so that `/ready` does not report `no heartbeat for queue preview` (or `search`) after an update with a new worker command (0.6.0)
 - [ ] Import of older documents: run with `PREVIEW_AUTO=false`, then fill in the previews with `baza-wiedzy previews --missing` (ADR-039)
-- [ ] Operator guide complete
+- [x] Operator guide complete
 - [ ] Backlog: a maintenance page from Caddy during the restart of an update (about 9 s; ADR-043)
 - [ ] With release 0.8.0 (the first real migration after v0.6.0): `make update-test` covers the update 0.7.x → 0.8.0 with that migration (ADR-043)
 

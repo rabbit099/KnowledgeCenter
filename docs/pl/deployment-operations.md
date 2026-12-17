@@ -1,17 +1,17 @@
 # Wdrożenie i utrzymanie
 
-> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-17
+> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-17
 
 Wszystko, czego potrzebuje operator: instalacja, konfiguracja, aktualizacje, rollback, backup, odtwarzanie, monitoring.
 
 ## Wymagania
 
-- Serwer z Linuksem, Docker Engine i wtyczka Docker Compose.
+- Serwer z Linuksem (Ubuntu 24.04 LTS testowane w CI) z Docker Engine 29+ (magazyn obrazów containerd) i wtyczką Docker Compose; na hoście `git`, `age`, `flock` (util-linux), `curl`, `logrotate` i systemd dla timerów. Krok po kroku: [installation.md](installation.md).
 - Dostęp do `ghcr.io` (albo procedura offline opisana niżej).
 - Nazwa DNS aplikacji i certyfikat TLS (wewnętrzne CA lub Let's Encrypt — do ustalenia).
 - Osiągalność kontrolera domeny przez LDAPS (port 636) i konto serwisowe do odczytu LDAP.
 - Zalecany rozmiar: 4 vCPU i 8 GB pamięci; pod niego dobrane są wartości domyślne ([Budżet pamięci i rdzeni](#budżet-pamięci-i-rdzeni-8-gb--4-vcpu)). Najwięcej zużywa OCR: przy mniejszej liczbie rdzeni obniż `OCR_CPUS` i `OCR_JOBS`.
-- Miejsce na dysku na dokumenty (oryginały + kopie pochodne + baza). Na start zaplanuj 3× rozmiar wgrywanych plików. Podgląd stron plików PDF (ADR-039) dokłada około 110 KB na stronę tekstową i 200 KB na stronę skanu (najwyżej 30 stron na wersję), średnio około 0,6 MB na wersję PDF: zaplanuj 0,6 GB na 1000 wersji PDF (`make perf-preview`; ADR-039).
+- Miejsce na dysku na dokumenty (oryginały + kopie pochodne + baza). Na start zaplanuj 3× rozmiar wgrywanych plików; kopie potrzebują własnego miejsca (`BACKUP_DIR`, Backup), opcjonalny test odtwarzania na czas trwania dwa razy tyle, ile zajmuje kopia, w katalogu Dockera. Podgląd stron plików PDF (ADR-039) dokłada około 110 KB na stronę tekstową i 200 KB na stronę skanu (najwyżej 30 stron na wersję), średnio około 0,6 MB na wersję PDF: zaplanuj 0,6 GB na 1000 wersji PDF (`make perf-preview`; ADR-039).
 
 ## Układ na serwerze
 
@@ -332,7 +332,7 @@ Celowo poza kopią: Redis (tylko kolejka zadań; po odtworzeniu niedokończona p
 
 ## Odtwarzanie
 
-`scripts/restore.sh` (Faza 6 etap B, ADR-041) odtwarza kopię z `backup.sh` na **pustą** instalację: nową maszynę albo osobny projekt Compose na tej samej maszynie (`--project`, z własnym plikiem env: inne `DOCKER_SUBNET`, `BACKEND_SUBNET`, `PROXY_IP` i porty). Nigdy nie nadpisuje działającej instalacji.
+`scripts/restore.sh` (Faza 6 etap B, ADR-042) odtwarza kopię z `backup.sh` na **pustą** instalację: nową maszynę albo osobny projekt Compose na tej samej maszynie (`--project`, z własnym plikiem env: inne `DOCKER_SUBNET`, `BACKEND_SUBNET`, `PROXY_IP` i porty). Nigdy nie nadpisuje działającej instalacji.
 
 ```
 scripts/restore.sh <katalog kopii> --dry-run [--env-file F] [--project P]          # plan i wszystkie sprawdzenia, bez zmian

@@ -1,6 +1,6 @@
 # Decyzje, założenia i otwarte pytania
 
-> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-17
+> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-17
 
 Rejestr decyzji (ADR). Nowe decyzje się dopisuje; starej decyzji nigdy się nie przepisuje, tylko zastępuje ją nowym wpisem.
 
