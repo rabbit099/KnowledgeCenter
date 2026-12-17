@@ -62,6 +62,8 @@ def generate(docs: int, file_kb: int) -> None:
     for key in keys:
         size = int(min(max(rng.lognormvariate(math.log(file_kb * 1024), 0.9), 2048), 20 << 20))
         path = storage.original_path(key)
+        if path.exists():  # an uploaded original (make perf-update seeds first): never touched
+            continue
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(os.urandom(size))
         total += size

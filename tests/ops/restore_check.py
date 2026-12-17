@@ -10,6 +10,8 @@ at /data/storage, as the app user; the stack's own workers do the processing.
                                 is only in Redis, a deletion row whose file comes back from tar
     restore_check.py snapshot   searches of three roles, versions, categories, previews, audit
     restore_check.py check      the same on the target, plus the reconciliation after restore
+    restore_check.py compare    the same data and what the users see, without the restore part
+                                (make update-test: after update.sh, rollback.sh, update.sh)
 
 Synthetic data only (fixtures in tests/fixtures). State: /work/state.json.
 """
@@ -242,23 +244,27 @@ def table_digest(table: str, columns: str, where: str = "true") -> tuple[int, st
 
 
 def digests(state: dict[str, Any]) -> dict[str, Any]:
-    inflight_docs = "('" + "','".join(state["inflight"].values()) + "')"
+    inflight = list(state.get("inflight", {}).values())  # none in make update-test
+    inflight_docs = "('" + "','".join(inflight) + "')" if inflight else "(NULL::uuid)"
     not_inflight = (
         f"version_id NOT IN (SELECT id FROM doc_versions WHERE document_id IN {inflight_docs})"
+        if inflight
+        else "true"
     )
     return {
         "users": table_digest("users", "id, username, display_name, source, is_active"),
         "roles": table_digest("roles", "*"),
         "role_permissions": table_digest("role_permissions", "*"),
         "user_roles": table_digest("user_roles", "*"),
-        "doc_documents": table_digest("doc_documents", "*", f"id NOT IN {inflight_docs}"),
+        "doc_documents": table_digest(
+            "doc_documents", "*", f"id NOT IN {inflight_docs}" if inflight else "true"),
         "doc_versions": table_digest(
             "doc_versions", "id, document_id, version_no, kind, original_filename, size_bytes, "
             "sha256, storage_key, uploaded_by, uploaded_at, note"),
         "doc_versions_processed": table_digest(
             "doc_versions",
             "id, processing_status, processing_attempts, processed_at, ocr_status, page_count",
-            f"document_id NOT IN {inflight_docs}"),
+            f"document_id NOT IN {inflight_docs}" if inflight else "true"),
         "doc_email_metadata": table_digest("doc_email_metadata", "*"),
         "doc_categories": table_digest("doc_categories", "*"),
         "doc_document_categories": table_digest("doc_document_categories", "*"),
@@ -334,11 +340,45 @@ def check_target() -> None:
           "document page with its version history opens")  # fmt: skip
 
 
+def compare() -> None:
+    """After update.sh / rollback.sh: nothing the users see or the database holds changed."""
+    state = load()
+    wait("search index", index_clean, 120)
+    check(index_clean(), "search-check clean")
+    wait("previews", previews_settled, 300)
+    ready = {
+        str(vid): pages
+        for vid, pages, key in sql(
+            "SELECT id, preview_pages, storage_key FROM doc_versions WHERE preview_status = 'ready'"
+        )
+        if storage.preview_page(key, 1).is_file()
+    }
+    check(ready == state["previews"], f"previews: {len(ready)} ready with files, "
+          f"{len(state['previews'])} before")  # fmt: skip
+    after = digests(state)
+    for table, value in state["digests"].items():
+        check(tuple(after[table]) == tuple(value), f"{table}: {value[0]} rows identical")
+    for who, name in state["users"].items():
+        c = user_client(name)
+        same = sum(results(c, q) == old for q, old in state["searches"][who].items())
+        check(same == len(QUERIES), f"{who}: same results in the same order for "
+              f"{same}/{len(QUERIES)} queries")  # fmt: skip
+    ac = user_client(state["users"]["admin"])
+    page = ac.get(f"/documents/{state['docs']['protokol.txt']}")
+    check(page.status_code == 200, "document page with its version history opens")
+
+
 if __name__ == "__main__":
     mode = sys.argv[1]
-    {"seed": seed, "inflight": inflight, "snapshot": snapshot, "check": check_target}[mode]()
+    {
+        "seed": seed,
+        "inflight": inflight,
+        "snapshot": snapshot,
+        "check": check_target,
+        "compare": compare,
+    }[mode]()
     rt.close()
     if failures:
         print("RESULT: FAILED", failures)
         sys.exit(1)
-    print("RESULT: PASSED" if mode == "check" else f"{mode}: done")
+    print("RESULT: PASSED" if mode in ("check", "compare") else f"{mode}: done")

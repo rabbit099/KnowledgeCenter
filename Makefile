@@ -49,15 +49,25 @@ perf-backup: ## Backup and restore time, search p95 during a backup, on N synthe
 	@command -v docker >/dev/null 2>&1 || { echo "Docker is not installed or not in PATH; this command needs it."; exit 1; }
 	PERF_DOCS=$(or $(N),20000) ./scripts/perf_backup.sh
 
+.PHONY: perf-update
+perf-update: ## Update, rollback and update again on N synthetic documents, timed (manual): make perf-update N=20000
+	@command -v docker >/dev/null 2>&1 || { echo "Docker is not installed or not in PATH; this command needs it."; exit 1; }
+	UPDATE_TEST_DOCS=$(or $(N),20000) ./scripts/update_test.sh
+
+.PHONY: update-test
+update-test: ## Update test: previous release -> current code with update.sh, rollback.sh, update.sh again (synthetic data; also in CI)
+	@command -v docker >/dev/null 2>&1 || { echo "Docker is not installed or not in PATH; this command needs it."; exit 1; }
+	./scripts/update_test.sh
+
 .PHONY: restore-test
 restore-test: ## Backup and restore of a synthetic installation into a second Compose project, compared (ADR-041)
 	@command -v docker >/dev/null 2>&1 || { echo "Docker is not installed or not in PATH; this command needs it."; exit 1; }
 	./scripts/restore_test.sh
 
 .PHONY: lint-shell
-lint-shell: ## Check scripts/*.sh with shellcheck (from the pinned actionlint image)
+lint-shell: ## Check scripts/*.sh and scripts/lib/*.sh with shellcheck (from the pinned actionlint image)
 	@command -v docker >/dev/null 2>&1 || { echo "Docker is needed for shellcheck (it comes from the actionlint image)."; exit 1; }
-	docker run --rm -v "$(CURDIR):/repo:ro" -w /repo --entrypoint shellcheck $(ACTIONLINT) scripts/*.sh tests/ops/fake_tar/tar
+	docker run --rm -v "$(CURDIR):/repo:ro" -w /repo --entrypoint shellcheck $(ACTIONLINT) -x --source-path=SCRIPTDIR scripts/*.sh scripts/lib/*.sh tests/ops/fake_tar/tar
 
 lint-workflows: ## Check .github/workflows/*.yml with actionlint (Docker); dependabot.yml: make test
 	@command -v docker >/dev/null 2>&1 || { echo "Docker is needed for actionlint (workflow check). Install Docker, or run the YAML checks alone: uv run pytest tests/unit/test_github_config.py"; exit 1; }
