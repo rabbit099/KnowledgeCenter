@@ -1,6 +1,6 @@
 # Decisions, assumptions and open questions
 
-> Applies to: v0.6.0 · Last reviewed: 2026-12-16
+> Applies to: v0.6.0 · Last reviewed: 2026-12-17
 
 Decision log (ADR). New decisions are appended; an old decision is never rewritten, only superseded by a new entry.
 
@@ -185,6 +185,15 @@ Status: accepted (2026-11-20). Phase 3, stage D. The author (owner) of a documen
 **Alternatives.** Restoring over a running installation (faster in an emergency, but one wrong argument destroys the live data; a stopped target with `--force-overwrite` covers the real case); backing up Redis (the queue would come back with jobs of versions that changed after the dump; reconciliation from the database is the source of truth either way); upgrading the dump during the restore (see (2)).
 
 **Consequences.** A restore of an older backup needs the images of its release: GHCR keeps every tag, and offline servers keep the offline bundle of each release in use. Images and offline bundles of every release that a kept backup may come from (the backup retention: up to 6 months, ADR-041) are never deleted — neither from GHCR nor from the server — until the last backup of that release has been rotated away (decided 2026-12-17). The restore takes the time of a full search-check and the previews of every PDF (measured RTO in deployment-operations.md, Restore). The CI restore test adds a few minutes to every release.
+
+### ADR-043 — Updates and rollbacks: checks first, a fresh backup, one lock, expand-only rollback
+2026-12-17, Phase 6 stage C. **Status: accepted.** `scripts/update.sh`, `scripts/rollback.sh`, `make update-test` (operations: deployment-operations.md, Updating).
+
+**Decision.** (1) `update.sh` runs from the files of the target release and does every check that changes nothing first: `.env` against the release's `.env.example` by variable **name** only (never values), `docker compose config`, free disk, the images pulled or loaded (offline: `SKIP_PULL=1`) **before anything stops**, and the schema not newer than the target. (2) A backup younger than `UPDATE_BACKUP_MAX_AGE_HOURS` (24) is required; `--backup` runs `backup.sh` first; there is no switch to skip it. (3) One operations lock per Compose project (`scripts/lib/ops.sh`, a world-writable lock file in `/run/lock`, flock) for backup, restore, update and rollback; `update.sh` passes it to the `backup.sh` it starts. (4) Order: stop the workers (users keep working on the old app during the migration), migrate, write `APP_VERSION`, `docker compose up -d` (app and workers recreated together), `/ready` 5 × ok, then a login page request, `baza-wiedzy search-probe` and `search-check`. No automatic rollback on failure: the operator decides with the message (an automatic restart of the old release could hide the cause, and it is wrong after a contract migration). (5) `rollback.sh` returns to the older images on the newer schema, using the older release's Compose file kept by `update.sh` (`logs/releases/<version>/`, always with `--project-directory` of the installation, so `secrets/` resolves correctly). Migrations stay expand-only; a migration that breaks the previous release sets `contract = True` at module level, `baza-wiedzy rollback-check` (run in the current image, no database) finds it and the rollback is refused: only a restore of the pre-update backup helps. After a rollback: `search-check` (reindex what differs) and `previews --missing`. (6) `make update-test` builds the previous release from its git tag, seeds it with its own code, and runs the refusals, update, same-version run, rollback and update again with data, searches of three roles, versions and previews compared each time; it runs in CI beside the restore test.
+
+**Alternatives.** Automatic rollback (see (4)); blue/green with two app containers behind Caddy (no outage for the app, but workers, migrations and the single database make it complicated for one operator; the outage is about 10 s); a maintenance page from Caddy during the restart (small, but it needs its own translated template outside gettext and the configurable name; backlog); `docker compose pull` inside the outage (longer outage, and a missing image would be found too late).
+
+**Consequences.** An update needs the target's files on the server first (git checkout or the copied release, incl. the offline bundle). Users see an outage of about 10 s per update (measured); migrations themselves run while the old version serves. A release with a contract migration needs a planned restore path and says so in its changelog. Optional variables for the scripts (`UPDATE_*`, `SKIP_PULL`) are commented out in `.env.example`, so the name check does not demand them.
 
 ## Assumptions
 

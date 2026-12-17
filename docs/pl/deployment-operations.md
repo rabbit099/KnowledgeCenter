@@ -1,6 +1,6 @@
 # Wdrożenie i utrzymanie
 
-> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
+> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-17
 
 Wszystko, czego potrzebuje operator: instalacja, konfiguracja, aktualizacje, rollback, backup, odtwarzanie, monitoring.
 
@@ -19,11 +19,10 @@ Wszystko, czego potrzebuje operator: instalacja, konfiguracja, aktualizacje, rol
 /srv/baza-wiedzy/
 ├── docker-compose.yml
 ├── .env                 # konfiguracja i sekrety (chmod 600)
-├── scripts/             # update.sh, rollback.sh, backup.sh, restore.sh
+├── scripts/             # update.sh, rollback.sh, backup.sh, restore.sh (lib/ops.sh: wspólna blokada)
 ├── secrets/tls/         # cert.pem i key.pem, tylko przy TLS_MODE=files
 ├── secrets/ldap/        # ca.pem i bind_password dla Active Directory (właściciel 10001, tryb 400)
-├── logs/                # update.log, backup.log
-└── backups/             # tworzone przez backup.sh
+└── logs/                # update.log, backup.log; update.previous i releases/<wersja>/ dla rollback.sh
 ```
 
 Dane są w nazwanych wolumenach Dockera projektu Compose `baza-wiedzy`: `pgdata` (baza), `storage` (pliki wgrane i pochodne, zamontowany w `/data/storage` w `app`, `worker` i `ocr-worker`), `redis-data` (kolejka), `caddy-data` i `caddy-config` (certyfikaty, w tym wewnętrzne CA Caddy), `clamav-db` (tylko z profilem `antivirus`). Lista: `docker volume ls --filter name=baza-wiedzy`. `docker compose down` je zachowuje; `docker compose down -v` **usuwa wszystkie dane**.
@@ -112,39 +111,65 @@ Na serwerze z większą pamięcią podnieś najpierw `OCR_MEMORY_LIMIT` (duże s
 
 - Wersjonowanie: SemVer. Tag Gita `vX.Y.Z` na `main` uruchamia `.github/workflows/release.yml`. Pierwsze wydanie: `v0.1.0` (2026-11-12).
 - Przed otagowaniem: ustaw `version = "X.Y.Z"` w `pyproject.toml` (aplikacja czyta stamtąd swoją wersję), przenieś `[Unreleased]` w obu dziennikach zmian pod `## [X.Y.Z] - RRRR-MM-DD`, dodaj nową pustą sekcję `[Unreleased]`, zatwierdź, potem `git tag vX.Y.Z && git push origin vX.Y.Z`. Najpierw sprawdź lokalnie: `uv run python scripts/check_release.py vX.Y.Z` musi wypisać `Release vX.Y.Z matches pyproject.toml and both changelogs.`
-- Workflow (1) odmawia wydania, jeśli otagowany commit nie należy do `main` (`git merge-base --is-ancestor`; taguj commit `main` po scaleniu PR wydania, a nie commit gałęzi roboczej), jeśli tag różni się od `pyproject.toml` albo jeśli dziennik zmian nie ma sekcji `## [X.Y.Z]`, (2) uruchamia pełne CI (łącznie z testem dymnym) i test odtwarzania (`make restore-test`, ADR-042), (3) buduje i wypycha cztery obrazy dla `linux/amd64`: `ghcr.io/<właściciel>/baza-wiedzy-app`, `-worker`, `-db`, `-proxy`, wszystkie z tagiem `X.Y.Z` (bez `latest`). Każdy obraz ma etykiety `org.opencontainers.image.version`, `.revision` (SHA commita), `.source` i `.created`. Podsumowanie przebiegu wypisuje każdy obraz z digestem; zapisz je w informacji o wydaniu.
+- Workflow (1) odmawia wydania, jeśli otagowany commit nie należy do `main` (`git merge-base --is-ancestor`; taguj commit `main` po scaleniu PR wydania, a nie commit gałęzi roboczej), jeśli tag różni się od `pyproject.toml` albo jeśli dziennik zmian nie ma sekcji `## [X.Y.Z]`, (2) uruchamia pełne CI (łącznie z testem dymnym) oraz testy odtwarzania i aktualizacji (`make restore-test`, ADR-042; `make update-test`, ADR-043), (3) buduje i wypycha cztery obrazy dla `linux/amd64`: `ghcr.io/<właściciel>/baza-wiedzy-app`, `-worker`, `-db`, `-proxy`, wszystkie z tagiem `X.Y.Z` (bez `latest`). Każdy obraz ma etykiety `org.opencontainers.image.version`, `.revision` (SHA commita), `.source` i `.created`. Podsumowanie przebiegu wypisuje każdy obraz z digestem; zapisz je w informacji o wydaniu.
 - Co działa na serwerze: `docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' <obraz>`.
 - Bezpieczeństwo workflow: akcje są przypięte do SHA commitów; domyślny token ma tylko odczyt (`contents: read`), wyłącznie zadanie publikacji w `release.yml` dostaje `packages: write`; CI nie używa sekretów, więc pull requesty z forków nie mają czego wykraść.
 
-CI (`.github/workflows/ci.yml`, przy pushu na `main` i przy pull requestach) uruchamia trzy zadania: `quality` (`make lint`: ruff, mypy, import-linter; `make test`; `make docs-check`), `integration` (`make test-db`: PostgreSQL z obrazu projektu i Redis) oraz `images` (`make smoke`: buduje cztery obrazy dla `linux/amd64`, uruchamia `docker-compose.yml`, migruje, wymaga, żeby `/ready` zwrócił 5 × `ok`, potem tworzy admina awaryjnego i sprawdza przez proxy: złe hasło 401, logowanie, panel admina i dziennik audytu 200, wylogowanie; oraz wykonuje, weryfikuje i celowo psuje kopię swoich syntetycznych danych, ADR-041). `quality` i `images` najpierw instalują `age` z pakietu Ubuntu; `make test` uruchamia testy skryptu kopii w `tests/ops` (pomijane bez `age`). Test odtwarzania (`.github/workflows/restore-test.yml`) działa przy pushu na `main` i pull requestach zmieniających `scripts/`, `docker/`, `docker-compose*.yml` lub `tests/ops/` oraz przy każdym tagu (Test odtwarzania). Przed pushem uruchom to samo lokalnie.
+CI (`.github/workflows/ci.yml`, przy pushu na `main` i przy pull requestach) uruchamia trzy zadania: `quality` (`make lint`: ruff, mypy, import-linter; `make test`; `make docs-check`), `integration` (`make test-db`: PostgreSQL z obrazu projektu i Redis) oraz `images` (`make smoke`: buduje cztery obrazy dla `linux/amd64`, uruchamia `docker-compose.yml`, migruje, wymaga, żeby `/ready` zwrócił 5 × `ok`, potem tworzy admina awaryjnego i sprawdza przez proxy: złe hasło 401, logowanie, panel admina i dziennik audytu 200, wylogowanie; oraz wykonuje, weryfikuje i celowo psuje kopię swoich syntetycznych danych, ADR-041). `quality` i `images` najpierw instalują `age` z pakietu Ubuntu; `make test` uruchamia testy skryptu kopii w `tests/ops` (pomijane bez `age`). Test odtwarzania i równolegle test aktualizacji (`.github/workflows/restore-test.yml`; także przy zmianach `.env.example` i migracji) działają przy pushu na `main` i pull requestach zmieniających `scripts/`, `docker/`, `docker-compose*.yml` lub `tests/ops/` oraz przy każdym tagu (Test odtwarzania). Przed pushem uruchom to samo lokalnie.
 
 ## Aktualizacja
 
+`scripts/update.sh` (Faza 6 etap C, ADR-043) aktualizuje działającą instalację do innego wydania. Uruchamiaj go z plików wydania **docelowego**: używa jego `docker-compose.yml`, `.env.example` i `scripts/`.
+
 ```
 cd /srv/baza-wiedzy
-./scripts/update.sh 1.2.0
+git fetch --tags && git checkout v1.2.0         # serwer offline: zamiast tego skopiuj pliki wydania
+./scripts/update.sh 1.2.0 --dry-run              # wszystkie sprawdzenia i plan; nic nie jest zmieniane
+./scripts/update.sh 1.2.0 --backup               # --backup: najpierw kopia, chyba że jest świeża
 ```
 
-Co robi `update.sh`:
-1. Kontrole wstępne: Docker działa, jest wolne miejsce na dysku, nowe obrazy istnieją w rejestrze, `.env` zawiera wszystkie zmienne z nowego `.env.example` (w przeciwnym razie zatrzymuje się i wypisuje brakujące).
-2. Uruchamia `backup.sh` (baza + pliki).
-3. Pobiera nowe obrazy.
-4. Zatrzymuje `worker` i `ocr-worker`, żeby podczas migracji nie szły żadne zadania (worker uruchomiony przed końcem migracji czeka na nią przed zadaniami startowymi, zobacz Pierwsza instalacja).
-5. Uruchamia migracje w jednorazowym kontenerze (`baza-wiedzy migrate`).
-6. Ustawia `APP_VERSION` w `.env` i uruchamia wszystko z `docker-compose.yml` wydania (`docker compose up -d`, co odtwarza razem `app`, `worker` i `ocr-worker`; `worker` działający ze starą komendą zostawiłby `/ready` na `no heartbeat for queue preview`).
-7. Czeka na `/ready` (do 120 s).
-8. Przy porażce: automatyczny rollback do poprzedniej wersji obrazów i komunikat, czy trzeba odtworzyć bazę.
-9. Dopisuje wynik do `logs/update.log`.
+Co robi `update.sh`, w tej kolejności (zatrzymuje się na pierwszym problemie i mówi, co zrobić):
+1. **Sprawdzenia, które niczego nie zmieniają**: nie trwa kopia, odtwarzanie, aktualizacja ani wycofanie tego projektu (jedna blokada dla wszystkich czterech); Docker odpowiada; `.env` ma każdą zmienną ustawioną w `.env.example` wydania (porównanie wyłącznie po **nazwach**, wartości nigdy nie są czytane ani wypisywane; zmienne tylko zakomentowane w `.env.example` są opcjonalne); `docker compose config` akceptuje plik Compose z nową wersją; instalacja działa; co najmniej `UPDATE_MIN_FREE_MB` (3072) wolnego miejsca dla Dockera; cztery obrazy wydania są dostępne — pobrane albo wczytane z paczki offline przy `SKIP_PULL=1` — **zanim cokolwiek zostanie zatrzymane**; schemat bazy nie jest nowszy niż wydanie (to byłoby wycofanie).
+2. **Świeża kopia**: najnowsza udana kopia tego projektu (`backup.sh status --latest`) jest młodsza niż `UPDATE_BACKUP_MAX_AGE_HOURS` (24). W przeciwnym razie przerywa (kod 13); z `--backup` najpierw uruchamia `scripts/backup.sh`.
+3. Zatrzymuje `worker` i `ocr-worker`; użytkownicy pracują na starej wersji w trakcie migracji.
+4. `baza-wiedzy migrate` w jednorazowym kontenerze nowego wydania.
+5. Zapisuje `APP_VERSION` w `.env` (ten sam plik, uprawnienia i właściciel) i uruchamia wszystko z nowymi obrazami (`docker compose up -d`, które odtwarza `app`, `worker` i `ocr-worker` razem).
+6. Czeka, aż `/ready` zgłosi 5 × `ok` (baza, Redis, schemat, `worker` z kolejką `preview`, `ocr-worker`), najwyżej `UPDATE_READY_TIMEOUT` (180 s).
+7. **Sprawdzenia po aktualizacji**: strona logowania odpowiada, `baza-wiedzy search-probe` (jedno wyszukiwanie przez całą ścieżkę wyszukiwania; wypisuje tylko liczbę i czas), `baza-wiedzy search-check`. Prawdziwe logowanie własnym kontem pozostaje sprawdzeniem ręcznym (skrypt nie ma danych logowania).
 
-Migracje stosują zasadę expand/contract, więc poprzednia wersja aplikacji zwykle nadal działa z nowym schematem. Jeśli wydanie zawiera migrację niezgodną wstecz, notatki wydania o tym informują, a rollback wymaga odtworzenia backupu.
+Każdy wiersz trafia na wyjście i do `logs/update.log` (wersje, liczby, czasy; nigdy sekrety, nazwy plików ani tytuły), także odmowy. `update.sh` zachowuje też plik Compose zastępowanego wydania w `logs/releases/<wersja>/`, a jego numer w `logs/update.previous`, dla `rollback.sh`. Ponowne uruchomienie dla tej samej wersji dokańcza przerwaną aktualizację, a w przeciwnym razie wypisuje `already at <wersja> and ready: nothing to do`.
 
-### Rollback
+Oczekiwany koniec: `updated 1.1.0 -> 1.2.0 in N s (unavailable about N s); login page, search probe and search-check OK`.
+
+**Niedostępność** (zmierzona przez `make update-test` na maszynie deweloperskiej, dane syntetyczne, bez migracji): około 9 s, przez które strona logowania przez proxy nie odpowiada, 12 s do zgłoszenia 5 × `ok` przez `/ready` (łącznie z workerami); cała aktualizacja 26 s, 29 s z kopią małej instalacji. Na 20 000 syntetycznych dokumentów (`make perf-update N=20000`): aktualizacja z `--backup` trwała 144 s (sama kopia około 110 s, w trakcie której użytkownicy pracują), aktualizacja ze świeżą kopią 33 s, wycofanie 25 s; strona logowania była niedostępna około 9 s, a `/ready` zgłaszał 5 × `ok` po 12 s za każdym razem, więc przerwa nie rośnie z liczbą dokumentów. Migracje dodają swój czas, ale w trakcie ich trwania użytkownicy pracują na starej wersji (przerwą jest tylko restart). Uprzedź użytkowników przed aktualizacją; przyjazna strona „trwa aktualizacja” z proxy jest w backlogu (ADR-043).
+
+| Kod wyjścia | Znaczenie | Co zrobić |
+|---|---|---|
+| 0 | Zaktualizowano albo wersja już jest docelowa | — |
+| 1 | Nieoczekiwany błąd (komunikat podaje wiersz) | Przeczytaj wyjście; uruchom ponownie po usunięciu przyczyny |
+| 2 | Błędne użycie lub konfiguracja; Docker albo baza nie działa | Popraw zgodnie z komunikatem |
+| 5 | Trwa kopia, odtwarzanie, aktualizacja lub wycofanie tego projektu | Poczekaj, potem uruchom ponownie |
+| 6 | Za mało miejsca na obrazy | Zwolnij miejsce; zachowaj obrazy wydań, z których są kopie (ADR-042) |
+| 10 | Baza jest nowsza niż to wydanie | To jest wycofanie: `scripts/rollback.sh <wersja>` |
+| 11 | W `.env` brakuje zmiennych wydania (lista nazw) albo plik Compose jest błędny | Dopisz je (znaczenie i wartości domyślne w `.env.example`), uruchom ponownie |
+| 12 | Obrazy wydania niedostępne | Sprawdź wersję, sieć i `docker login ghcr.io`; offline: `docker load` paczki |
+| 13 | Brak świeżej kopii albo kopia wykonana przez `--backup` się nie udała | `--backup` albo `scripts/backup.sh` (Backup, Rozwiązywanie problemów) |
+| 14 | Migracja się nie udała; stara wersja nadal obsługuje użytkowników, workery zatrzymane | Przeczytaj błąd, popraw, uruchom ponownie; w międzyczasie `docker compose up -d worker ocr-worker`; uszkodzona baza: odtwórz kopię sprzed aktualizacji |
+| 15 | Nowa wersja nie osiąga gotowości | `docker compose logs app worker ocr-worker`; wycofaj przez `scripts/rollback.sh` |
+| 16 | Zaktualizowano i działa, ale sprawdzenie po aktualizacji nie przeszło | Strona logowania lub search probe: `docker compose logs app`; `search-check`: `reindex-search --missing` (`--all`, gdy changelog tak mówi) |
+
+Migracje są wyłącznie typu expand (`expand/contract`), więc poprzednie wydanie nadal działa na nowym schemacie; wydanie z migracją niezgodną wstecz oznacza ją (`contract = True`, ADR-043), pisze o tym w changelogu, a wtedy wycofanie jest odrzucane (pomaga tylko odtworzenie kopii sprzed aktualizacji).
+
+### Wycofanie
 
 ```
-./scripts/rollback.sh 1.1.0
+./scripts/rollback.sh --dry-run        # powrót do wydania zastąpionego przez update.sh (logs/update.previous)
+./scripts/rollback.sh                  # albo: ./scripts/rollback.sh 1.1.0
 ```
 
-Przełącza `APP_VERSION` z powrotem i restartuje. Jeśli schemat zmienił się niezgodnie, odtwórz backup sprzed aktualizacji (patrz Odtwarzanie).
+`rollback.sh` używa obrazów i pliku Compose starszego wydania (zachowanego przez `update.sh` w `logs/releases/<wersja>/`, w przeciwnym razie z tagu git; poza tym `--compose-file`). Sprawdza obrazy (pobierane, zanim cokolwiek zostanie zatrzymane), czy baza nie jest starsza niż to wydanie (kod 10: to jest aktualizacja) i pyta **bieżące** wydanie, czy migracja pomiędzy jest oznaczona jako contract (kod 17: zamiast tego odtwórz kopię sprzed aktualizacji, zobacz Odtwarzanie). Potem zatrzymuje workery, zapisuje `APP_VERSION`, uruchamia wszystko, czeka na `/ready` (sprawdzenie schematu mówi `ok (schema newer than application)`), uruchamia `search-check` (i `reindex-search --missing` dla tego, co się różni) oraz `previews --missing`. Kody wyjścia: 0, 1, 2, 5, 10, 12, 15, 16 jak w `update.sh`, 17 migracja contract. Zmierzone: 22 s, strona logowania niedostępna około 9 s.
+
+**Granice, uczciwie**: baza zachowuje nowszy schemat i wszystko, co zapisało nowsze wydanie. Starsze wydanie pomija kolumny i tabele, których nie zna; dokumenty przetworzone przez nowsze wydanie zachowują jego wyniki (np. tekst wyodrębniony nowszym ekstraktorem); dokument wymagający funkcji nowszego wydania zachowuje się jak przed tym wydaniem. Wycofanie służy do sytuacji „nowa wersja nie działa”, nie do cofania danych: aby wrócić do stanu sprzed aktualizacji, odtwórz kopię, której wymagał `update.sh`. Wycofanie działa do wydań od 0.6.0 (porównanie schematu korzysta z funkcji, które ma każde wydanie od 0.6.0); dla starszych wykonaj kroki ręcznie: zatrzymaj `worker` i `ocr-worker`, ustaw `APP_VERSION`, `docker compose -f <plik compose tego wydania> --project-directory /srv/baza-wiedzy up -d`.
 
 ### Serwer offline
 
@@ -174,7 +199,7 @@ docker load -i baza-wiedzy-images-X.Y.Z.tar          # 6 linii "Loaded image"
 docker compose up -d --pull never
 ```
 
-Później `update.sh` z `SKIP_PULL=1` (Faza 6). Wymaganie: Docker Engine z magazynem obrazów containerd (domyślny w nowych instalacjach Docker Engine 29+; sprawdzenie: `docker info -f '{{.DriverStatus}}'` pokazuje `io.containerd.snapshotter.v1`). Odwołania `redis` i `clamav` przypięte digestem są rozwiązywane z załadowanych obrazów tylko przy tym magazynie; przy starszym `up --pull never` kończy się dla nich błędem `No such image`.
+Kolejne aktualizacje: wczytaj tak samo paczkę nowego wydania, potem `SKIP_PULL=1 ./scripts/update.sh X.Y.Z` (Aktualizacja; odmawia, gdy któryś obraz nie jest wczytany). Wymaganie: Docker Engine z magazynem obrazów containerd (domyślny w nowych instalacjach Docker Engine 29+; sprawdzenie: `docker info -f '{{.DriverStatus}}'` pokazuje `io.containerd.snapshotter.v1`). Odwołania `redis` i `clamav` przypięte digestem są rozwiązywane z załadowanych obrazów tylko przy tym magazynie; przy starszym `up --pull never` kończy się dla nich błędem `No such image`.
 
 ### Po zmianie konfiguracji wyszukiwania
 
@@ -208,9 +233,9 @@ Katalog powstaje jako `.partial-<znacznik>/` i dostaje nazwę z datą dopiero, g
 | `scripts/backup.sh --dry-run` | Tylko plan: rozmiary, wolne miejsce, odbiorcy, co usunęłaby retencja; niczego nie zapisuje |
 | `scripts/backup.sh verify <katalog> [--identity <plik klucza>]` | Sumy kontrolne i format age; z kluczem prywatnym także odszyfrowuje oba pliki i je czyta (`pg_restore --list`, `tar -t`, liczba oryginałów wobec manifestu) |
 | `scripts/backup.sh prune [--dry-run]` | Sama retencja |
-| `scripts/backup.sh status [--age-seconds]` | Pokaż `status.json`; `--age-seconds` wypisuje sekundy od ostatniego sukcesu (monitoring) |
+| `scripts/backup.sh status [--age-seconds \| --latest]` | Pokaż `status.json`; `--age-seconds` wypisuje sekundy od ostatniego sukcesu (monitoring); `--latest` katalog ostatniej udanej kopii (używa go `update.sh`) |
 
-Opcje wszystkich poleceń: `--env-file <plik>` (domyślnie `./.env`), `--project <nazwa>` (domyślnie `baza-wiedzy`), `--compose-file <plik>`. Kody wyjścia: `0` gotowe, `1` kopia nieudana, `2` błędne użycie lub konfiguracja, `3` kopia gotowa, ale kopia zdalna się nie udała, `4` weryfikacja nieudana, `5` działa już inna kopia, `6` za mało miejsca na dysku, `7` dwa razy niespójna (wersje usunięte w trakcie obu prób; uruchom ponownie później). Wyjście zawiera tylko liczby, rozmiary i czasy — nigdy nazw plików, tytułów ani sekretów.
+Opcje wszystkich poleceń: `--env-file <plik>` (domyślnie `./.env`), `--project <nazwa>` (domyślnie `baza-wiedzy`), `--compose-file <plik>`. Kody wyjścia: `0` gotowe, `1` kopia nieudana, `2` błędne użycie lub konfiguracja, `3` kopia gotowa, ale kopia zdalna się nie udała, `4` weryfikacja nieudana, `5` działa już inna kopia albo odtwarzanie, aktualizacja lub wycofanie tego samego projektu (jedna blokada, ADR-043), `6` za mało miejsca na dysku, `7` dwa razy niespójna (wersje usunięte w trakcie obu prób; uruchom ponownie później). Wyjście zawiera tylko liczby, rozmiary i czasy — nigdy nazw plików, tytułów ani sekretów.
 
 **Spójność w czasie pracy systemu.** Dump jest migawką; oryginały po wgraniu się nie zmieniają, a każda wersja z dumpa musi mieć swój plik w archiwum. Wersja wgrana w trakcie kopii po prostu w niej nie jest. Wersja trwale usunięta w trakcie kopii (po dumpie, zanim jej plik trafił do archiwum) sprawiłaby, że kopia odtworzy wersję bez pliku: taka kopia jest **niespójna** i odrzucana, a cała kopia jest od razu wykonywana ponownie (`retrying once: a new dump without the deleted versions`); jeśli także w drugiej próbie zostaną usunięte wersje, uruchomienie kończy się kodem 7, a `status.json` mówi `"last_message": "inconsistent: N versions deleted during the backup"` — uruchom ponownie później. Brak oryginału wersji, która **nadal istnieje**, to coś innego: uszkodzony magazyn plików, kod 1 z identyfikatorami dokumentów i wersji (zobacz Rozwiązywanie problemów).
 
@@ -314,7 +339,7 @@ Co robi, w tej kolejności (zatrzymuje się na pierwszym błędzie):
 7. **Uzgadnianie** (kolejki Redis nie ma w kopii): `baza-wiedzy reprocess --after-restore` kolejkuje każdą wersję, która w chwili kopii czekała albo była przetwarzana, oraz każde przerwane OCR (żaden worker jeszcze nie działa, więc nic nie jest już „w trakcie”); `search-check` i `reindex-search --missing` dla tego, co się różni (odświeżenia indeksu, które były tylko w kolejce, np. tytuł zmieniony tuż przed kopią); `previews --missing` (podglądów nie ma w kopii).
 8. Uruchamia wszystkie usługi, czeka na `/ready` (najwyżej 3 minuty) i porównuje liczby dokumentów, wersji i plików z manifestem.
 
-Oczekiwany koniec wyjścia: `restored into project <P>: N documents, N versions, N files, /ready ok, N s`. Kody wyjścia: `0` odtworzono, `1` błąd (usuń przyczynę, potem uruchom ponownie z `--force-overwrite`), `2` błędne użycie, `4` kopia nie przechodzi weryfikacji, `5` trwa inne odtwarzanie do tego projektu, `8` cel ma dane, `9` cel działa i ma dane (nigdy nie jest nadpisywany), `10` kopia jest z innego wydania. Wyjście zawiera tylko liczby, czasy i losowe identyfikatory.
+Oczekiwany koniec wyjścia: `restored into project <P>: N documents, N versions, N files, /ready ok, N s`. Kody wyjścia: `0` odtworzono, `1` błąd (usuń przyczynę, potem uruchom ponownie z `--force-overwrite`), `2` błędne użycie, `4` kopia nie przechodzi weryfikacji, `5` trwa kopia, odtwarzanie, aktualizacja lub wycofanie tego projektu (jedna blokada, ADR-043), `8` cel ma dane, `9` cel działa i ma dane (nigdy nie jest nadpisywany), `10` kopia jest z innego wydania. Wyjście zawiera tylko liczby, czasy i losowe identyfikatory.
 
 **Kopia z innego wydania** (kod 10): odtwórz ją wydaniem z manifestu (`"app_version"`: ustaw na nie `APP_VERSION` w `.env` celu), potem zaktualizuj do bieżącego wydania przez `scripts/update.sh` (Faza 6 etap C; do tego czasu kroki z „Aktualizacja”). `--any-db-image` odtwarza mimo innego obrazu db i przebudowuje cały indeks wyszukiwania (`reindex-search --all`); używaj tylko, gdy obrazu tego wydania już nie ma. Żeby do tego nie doszło: nie usuwaj obrazów (GHCR, `docker image prune`) ani paczek offline wydania, z którego może pochodzić przechowywana kopia — do 6 miesięcy wstecz przy domyślnej retencji (ADR-042).
 
@@ -406,6 +431,8 @@ Co działa gdzie: aplikacja webowa (`app`) zapisuje wgrane pliki i je kolejkuje;
 | `storage-cleanup [--older-than HOURS] [--orphans-older-than HOURS] [--remove-many-orphans]` | usuń pliki przerwanych wgrań (`.incoming/`, starsze niż HOURS, domyślnie 1), przeterminowane partie wgrań z możliwymi duplikatami bez decyzji (`.batches/`, starsze niż `UPLOAD_BATCH_HOURS`, 24), pliki usuniętych wersji, których usunięcie się nie udało (`doc_file_deletions`, ADR-038), oraz oryginały, do których nie odwołuje się żadna wersja (starsze niż `--orphans-older-than`, domyślnie 24 godziny, co najmniej 1; plik właśnie zapisany przez wgranie, którego transakcja nie jest jeszcze zatwierdzona, jest zawsze młodszy). Więcej niż max(10, 1% wszystkich oryginałów) osieroconych oryginałów **nie** jest usuwanych (zwykle zły `DATABASE_URL` albo baza odtworzona bez plików): sprawdź, potem powtórz z `--remove-many-orphans`. Kod wyjścia 1, gdy czegoś nie udało się usunąć albo zadziałał hamulec | `Removed 0 orphaned incoming file(s) from /data/storage/.incoming.`, `Removed 0 expired upload batch(es) from /data/storage/.batches (older than UPLOAD_BATCH_HOURS=24).`, `Files of deleted versions removed: 0; still failing: 0.`, `Originals that no version refers to: 0 of N; removed 0.` |
 | `storage-cleanup --dry-run` | co zostałoby usunięte, bez usuwania; liczy też wersje bez pliku oryginału (kod 1, gdy takie są albo sierot jest za dużo) | `Dry run: nothing is removed.` … `Versions without their original file: 0 of 11.` |
 | `schema-compare REVISION …` | porównaj rewizje migracji (np. `schema_revisions` z manifestu kopii) z migracjami tego wydania; bez bazy (uruchamia je `restore.sh`) | `same` (albo `older`, `newer`), `code heads: …` |
+| `rollback-check HEAD …` | czy wydanie z tymi głowami skryptów działa na tym schemacie? Uruchamiane w bieżącym obrazie przez `rollback.sh`; bez bazy; kod 3, gdy migracja pomiędzy jest oznaczona `contract = True` | `Revisions newer than the target: 0` … `The target runs on this schema (expand-only migrations).` |
+| `search-probe` | jedno wyszukiwanie po wszystkich dokumentach przez całą ścieżkę wyszukiwania (`update.sh` po aktualizacji); wypisuje liczbę i czas, nigdy zapytania | `Search probe: 12 result(s), 85 ms.` |
 | `search-check` | porównaj indeks wyszukiwania z wyodrębnionym tekstem (tylko identyfikatory; kod 1 przy różnicy) | `Extracted versions: 26` … `Search index OK.` |
 | `reindex-search --missing` | zaindeksuj to, co zgłasza `search-check`, usuń osierocone wiersze | `Indexed 1 version(s); removed 0 orphaned; took 0.2 s.` |
 | `reindex-search --all` | przebuduj cały indeks (po zmianie słownika albo konfiguracji) | ta sama linia z sumą |
@@ -445,6 +472,8 @@ Wszystko idzie przez `Makefile` (z Git Basha na Windows lub z powłoki Linuksa).
 | `make perf-preview DOCS=40` | Koszt podglądu stron na syntetycznych PDF (ręcznie, nigdy w CI; kilka minut): renderuje tekstowe PDF z 1–60 stronami i skany z 1–8 stronami produkcyjnym procesem potomnym, jeden procesor i 2 GB; wypisuje sekundy na dokument i stronę, KB na stronę i dokument oraz szacunek miejsca dla 1000 i 20 000 dokumentów. Wynik także w `perf-results/preview-*.txt` (nie jest commitowany) |
 | `make restore-test` | Test odtwarzania (Test odtwarzania wyżej; także w CI): kopia syntetycznego projektu źródłowego, odmowy, odtworzenie do drugiego projektu, porównanie (około 3 minut bez budowania obrazów) | `Restore test passed: backup N s, restore N s, whole test N s` |
 | `make perf-backup N=20000` | Kopia i odtworzenie na N syntetycznych dokumentach (ręcznie, nigdy w CI; około 15 minut dla 20 000): czas i rozmiar kopii, czasy wyszukiwania w trakcie kopii, czas odtworzenia (RTO); wyniki w `perf-results/` | `# Backup and restore, 20000 synthetic documents` i cztery wiersze |
+| `make update-test` | Test aktualizacji (także w CI): poprzednie wydanie (najnowszy tag przed HEAD, budowane z worktree git) wypełnione przez własny kod, odmowy `update.sh` (brak świeżej kopii 13, blokada zajęta 5), dry run, aktualizacja z `--backup` przy sondowaniu strony logowania, ta sama wersja ponownie (nic do zrobienia), `rollback.sh`, ponowna aktualizacja; dane, wyszukiwania trzech ról, wersje i podglądy porównywane po każdym kroku (około 3 minut bez budowania) | `Update test passed: update X -> Y took N s (with the backup), login page unavailable about N s; whole test N s` |
+| `make perf-update N=20000` | Aktualizacja, wycofanie i ponowna aktualizacja na N syntetycznych dokumentach, z pomiarem czasu (ręcznie; podaj `UPDATE_TEST_WORK_DIR` na dysku z około 15 GB wolnego miejsca, tam trafia kopia) | trzy wiersze `…: N s; login page through the proxy unavailable N s; until /ready 5 x ok N s` |
 | `make relevance DIR=<dokumenty> QUERIES=<plik> AS=<użytkownik> [TOP=5] [ONLY=1] [OCR=1]` | Ocena trafności na własnych dokumentach i zapytaniach na **lokalnym stosie deweloperskim** (najpierw `make up`; użytkownik musi istnieć i móc wgrywać). Wgrywa każdy plik z DIR jako szkic tego użytkownika (ponownie tylko nowe), czeka na przetworzenie, wykonuje każde zapytanie z pliku jako ten użytkownik i drukuje pierwsze TOP wyników z wynikiem, tytułem, nazwą pliku, miejscem trafienia i fragmentem; `ONLY=1` ukrywa inne dokumenty widoczne dla użytkownika. Plik zapytań: UTF-8, jedno zapytanie w linii, komentarze `#`, opcjonalnie `zapytanie => fragment oczekiwanego tytułu albo nazwy pliku` (OK/MISSING). **Repozytorium jest publiczne: DIR i QUERIES muszą być poza nim** (inaczej odmowa; typowe nazwy są w `.gitignore`); nigdy nie commituj, nie wklejaj ani nie załączaj wyniku. Szczegóły: [search.md](search.md#testy-wzorcowe-golden); czeka na OCR skanów, oznacza trafienia w tekście z OCR „(OCR)”, a `OCR=1` uruchamia duże skany wstrzymane |
 | `make seed-samples` | Zarezerwowane na ładowanie syntetycznych dokumentów przykładowych (jeszcze niedostępne) |
 
@@ -471,8 +500,10 @@ Lokalny stos: raz `cp .env.example .env` i ustaw `SECRET_KEY` na wygenerowaną w
 | `backup.sh` kod 7, `"last_message": "inconsistent: …"` | Wersje były trwale usuwane w trakcie kopii i jej automatycznej drugiej próby (duże porządki, wycofywanie importu) | Nic nie jest uszkodzone i żadna kopia nie została zmieniona; uruchom `scripts/backup.sh` ponownie, gdy usuwanie się skończy |
 | `restore.sh` kod 9 lub 8 | Projekt docelowy ma dane (9: i działa) — zwykle błędne `--project` albo `--env-file` | Sprawdź oba: odtworzenie obok działającej instalacji wymaga własnej nazwy projektu i pliku env. Na istniejącą instalację tylko po jej zatrzymaniu, z `--force-overwrite` (jej dane przepadają) |
 | `restore.sh` kod 10 | Kopia pochodzi z innego wydania (schemat albo obraz db) | Ustaw `APP_VERSION` celu na `app_version` z `manifest.json`, odtwórz, potem zaktualizuj (Odtwarzanie) |
+| `update.sh` lub `rollback.sh` kończy się kodem wyjścia | Sprawdzenie nie przeszło albo krok się nie zakończył (wyjście mówi który i co zrobić) | Tabela kodów wyjścia w Aktualizacja; przebieg jest w `logs/update.log`. Ponowne uruchomienie `update.sh` dla tej samej wersji jest bezpieczne |
+| Po aktualizacji `/ready` mówi `no heartbeat for queue preview` | Nadal działa worker starego wydania (uruchomiony ręcznie ze starym plikiem Compose) | `docker compose up -d` z plikami wydania; `update.sh` odtwarza workery razem z `app` |
 | `restore.sh` zatrzymuje się na `storage-cleanup --dry-run` z `Versions without their original file: N` | Archiwum plików nie zostało odtworzone w całości (pełny dysk, uszkodzone archiwum) | Zwolnij miejsce albo weź inną kopię, potem uruchom ponownie z `--force-overwrite` |
-| `backup.sh` kod 5 | Inna kopia nadal działa (albo wisi) | `ps aux \| grep backup.sh`; przerwane uruchomienie samo zwalnia blokadę |
+| `backup.sh` kod 5 | Nadal działa inna kopia albo odtwarzanie, aktualizacja lub wycofanie projektu (albo wisi) | `ps aux \| grep -E 'backup\|restore\|update\|rollback'`; przerwane uruchomienie samo zwalnia blokadę (plik `/run/lock/baza-wiedzy-ops-<projekt>.lock` może zostać; to nie on jest blokadą) |
 | Dokument jest „gotowe”, ale nie jest znajdowany | Niezaindeksowany (zdarzenie nie zostało dostarczone) albo użytkownik nie może go widzieć (cudzy szkic, zarchiwizowany, przetwarzanie zakończone błędem) | `docker compose exec app baza-wiedzy search-check`; potem `reindex-search --missing`; niedostarczone zdarzenia: `docker compose exec app baza-wiedzy events redeliver`, `docker compose logs worker \| grep outbox` |
 | Wyszukiwanie pokazuje „Wyszukiwanie trwało zbyt długo” albo „posortowane według daty” | Bardzo ogólne zapytanie przekroczyło `SEARCH_TIMEOUT_MS` | Normalne dla pojedynczych bardzo częstych słów; częste przy zwykłych zapytaniach: obciążenie bazy (`docker compose exec db psql -U postgres -c 'SELECT count(*) FROM pg_stat_activity'`), pamięć `db`; zobacz [search.md](search.md#cel-wydajnościowy) |
 | Wgrane pliki zostają w stanie „oczekuje” (`pending`) | Worker lub Redis nie działa albo zadanie przepadło, gdy Redis był niedostępny | `docker compose ps`, `docker compose logs worker redis`; gdy oba działają, restart workera (`docker compose restart worker`) albo `docker compose exec app baza-wiedzy reprocess --stuck` kolejkuje oczekujące wersje ponownie |

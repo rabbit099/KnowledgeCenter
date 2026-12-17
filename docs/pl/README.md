@@ -1,6 +1,6 @@
 # Baza Wiedzy — Dokumentacja (polski)
 
-> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
+> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-17
 
 Baza Wiedzy (nazwa robocza) to wewnętrzna aplikacja webowa. Użytkownicy wgrywają dokumenty (PDF, DOCX, DOC, TXT, EML, MSG), system odczytuje ich tekst (OCR dla skanów) i wyszukuje dokumenty zawierające wpisaną frazę. Działa w Dockerze na serwerze z Linuksem.
 
@@ -80,10 +80,10 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 
 ### Faza 6 — Utrzymanie
 - [ ] Workflow wydań (tagi → GHCR)
-- [ ] `update.sh`, `rollback.sh`
+- [x] `update.sh`, `rollback.sh`
 - [x] `backup.sh`, `restore.sh`, procedura testu odtwarzania
-- [ ] `update.sh`, `backup.sh`, `restore.sh` obejmują `ocr-worker` (zatrzymywany na czas migracji i odtwarzania) i `/data/storage/.batches/` (w kopii plików), jak opisuje deployment-operations.md od 0.5.0
-- [ ] `update.sh` odtwarza `worker` (i `ocr-worker`) razem z `app`, żeby `/ready` nie zgłaszało `no heartbeat for queue preview` (ani `search`) po aktualizacji z nową komendą workera (0.6.0)
+- [x] `update.sh`, `backup.sh`, `restore.sh` obejmują `ocr-worker` (zatrzymywany na czas migracji i odtwarzania) i `/data/storage/.batches/` (w kopii plików), jak opisuje deployment-operations.md od 0.5.0
+- [x] `update.sh` odtwarza `worker` (i `ocr-worker`) razem z `app`, żeby `/ready` nie zgłaszało `no heartbeat for queue preview` (ani `search`) po aktualizacji z nową komendą workera (0.6.0)
 - [ ] Import starszych dokumentów: z `PREVIEW_AUTO=false`, potem uzupełnienie podglądów przez `baza-wiedzy previews --missing` (ADR-039)
 - [ ] Kompletny poradnik dla operatora
 

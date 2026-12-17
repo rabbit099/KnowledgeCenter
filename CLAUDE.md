@@ -22,7 +22,7 @@ Must have:
 - Login through Active Directory (LDAP over TLS) plus one local break-glass admin.
 - Default roles: Admin, Publisher, Reader.
 - Audit log (GDPR/RODO): who uploaded, published, downloaded, deleted, changed permissions, logged in.
-- Update mechanism (`scripts/update.sh`), backup and restore scripts, health endpoints.
+- Update mechanism (`scripts/update.sh`, `scripts/rollback.sh`), backup and restore scripts, health endpoints.
 
 Out of scope unless explicitly requested: SSO/Kerberos, per-category access control lists, semantic/AI search, UI in other languages, editing documents in the browser, comments, self-update from the web UI, OCR of standalone image files.
 
@@ -81,8 +81,8 @@ baza-wiedzy/
 │       ├── documents/     # module.py, routes, models, visibility.py, lifecycle.py, versions.py (new versions, title/description, history), download.py, batches.py (multi-upload results), categories.py + admin_routes.py (flat categories, ADR-037), deletion.py (hard deletion, file tombstones), duplicates.py (duplicate report, ADR-038), previews.py (page preview state, ADR-039), services/api.py, storage
 │       ├── ingestion/     # module.py, extractors/, pipeline.py, sandbox.py, outbox.py, language.py, tasks.py (queues ingestion, ocr, preview), ocr.py, preview.py + preview_child.py (page previews of PDFs, ADR-039), services/api.py
 │       └── search/        # module.py, models.py, backend.py (SearchBackend), postgres.py (queries, ranking), identifiers.py, indexer.py, tasks.py (search.refresh_document), snippets.py, routes, services/api.py
-├── tests/             # unit/, integration/, search_golden/, ops/ (scripts/backup.sh without a stack, fake_tar/ for the smoke test, restore_check.py for make restore-test), fixtures/ (synthetic generators: samples.py, ole2.py, msg.py; search_corpus.py: golden corpus + make probki)
-├── scripts/           # check_docs.py, check_release.py, smoke_test.sh, offline_bundle.sh, make_samples.py, backup.sh (ADR-041), restore.sh + restore_test.sh (ADR-042), perf_backup.sh; later update.sh, rollback.sh
+├── tests/             # unit/, integration/, search_golden/, ops/ (scripts/backup.sh without a stack, fake_tar/ for the smoke test, restore_check.py for make restore-test and make update-test), fixtures/ (synthetic generators: samples.py, ole2.py, msg.py; search_corpus.py: golden corpus + make probki)
+├── scripts/           # check_docs.py, check_release.py, smoke_test.sh, offline_bundle.sh, make_samples.py, backup.sh (ADR-041), restore.sh + restore_test.sh (ADR-042), perf_backup.sh, update.sh + rollback.sh + update_test.sh (ADR-043), lib/ops.sh (shared lock)
 ├── docs/
 │   ├── en/
 │   └── pl/
@@ -91,7 +91,7 @@ baza-wiedzy/
 
 ## 5. Commands (keep the Makefile as the single entry point)
 
-`make up` · `make down` · `make logs` · `make test` · `make test-db` · `make smoke` · `make lint` (incl. `make lint-workflows`, `make lint-shell`) · `make fmt` · `make migrate` · `make revision branch=<branch> m="message"` · `make shell` · `make seed-samples` · `make probki DIR=<dir>` · `make perf N=<docs>` (manual) · `make perf-ocr PAGES=<n> [BEST=1]` (manual) · `make perf-preview DOCS=<n>` (manual) · `make perf-backup N=<docs>` (manual) · `make restore-test` · `make relevance DIR=<docs> QUERIES=<file> AS=<user> [OCR=1]` (local only; company files never inside the public repository) · `make docs-check` · `make messages` · `make build`
+`make up` · `make down` · `make logs` · `make test` · `make test-db` · `make smoke` · `make lint` (incl. `make lint-workflows`, `make lint-shell`) · `make fmt` · `make migrate` · `make revision branch=<branch> m="message"` · `make shell` · `make seed-samples` · `make probki DIR=<dir>` · `make perf N=<docs>` (manual) · `make perf-ocr PAGES=<n> [BEST=1]` (manual) · `make perf-preview DOCS=<n>` (manual) · `make perf-backup N=<docs>` (manual) · `make perf-update N=<docs>` (manual) · `make restore-test` · `make update-test` · `make relevance DIR=<docs> QUERIES=<file> AS=<user> [OCR=1]` (local only; company files never inside the public repository) · `make docs-check` · `make messages` · `make build`
 
 If you add or rename a command, update this section and `docs/*/deployment-operations.md`.
 
@@ -104,7 +104,7 @@ If you add or rename a command, update this section and `docs/*/deployment-opera
 - All search code lives in `src/baza_wiedzy/modules/search/` behind a `SearchBackend` interface, so the engine can be replaced (fallback: Meilisearch) without touching the rest.
 - Configuration only through environment variables (pydantic-settings). Secrets through env or Docker secrets, never in the repo.
 - Database stores UTC; the UI shows Europe/Warsaw.
-- Migrations are forward-only and follow expand/contract so that version N−1 of the app still runs on the schema of version N. Never edit a migration that has been released.
+- Migrations are forward-only and follow expand/contract so that version N−1 of the app still runs on the schema of version N (`rollback.sh` relies on it). A migration that breaks N−1 (contract) sets `contract = True` at module level and is announced in the changelog; `rollback.sh` then refuses (ADR-043). Never edit a migration that has been released.
 - Original uploaded files are immutable. Derived files (OCR'd PDF, previews) are stored separately.
 
 ## 6a. Modular monolith
@@ -179,7 +179,7 @@ Data in the repository is synthetic only. Phone numbers from the range 600 100 x
 
 - Feature branches, small commits, Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`).
 - `main` is protected; CI (lint, types, tests, docs-check, image build) must pass.
-- Releases: SemVer tags `vX.Y.Z` trigger image builds to GHCR, published only after CI and the restore test pass. The tag must equal `version` in `pyproject.toml` and both changelogs must have a `## [X.Y.Z]` section (`scripts/check_release.py`). The changelog `[Unreleased]` section becomes the new version. Workflow actions are pinned to commit SHAs; only the release publish job may write packages. Workflows are checked by `make lint` (actionlint, pinned image) and `tests/unit/test_github_config.py`: GitHub rejects a workflow with a YAML error as a whole and runs nothing, so quote step names containing `: ` or ` #`.
+- Releases: SemVer tags `vX.Y.Z` trigger image builds to GHCR, published only after CI and the restore and update tests pass. The tag must equal `version` in `pyproject.toml` and both changelogs must have a `## [X.Y.Z]` section (`scripts/check_release.py`). The changelog `[Unreleased]` section becomes the new version. Workflow actions are pinned to commit SHAs; only the release publish job may write packages. Workflows are checked by `make lint` (actionlint, pinned image) and `tests/unit/test_github_config.py`: GitHub rejects a workflow with a YAML error as a whole and runs nothing, so quote step names containing `: ` or ` #`.
 
 ## 12. Definition of done
 

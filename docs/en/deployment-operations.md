@@ -1,6 +1,6 @@
 # Deployment and operations
 
-> Applies to: v0.6.0 · Last reviewed: 2026-12-16
+> Applies to: v0.6.0 · Last reviewed: 2026-12-17
 
 Everything an operator needs: installing, configuring, updating, rolling back, backing up, restoring, monitoring.
 
@@ -19,11 +19,10 @@ Everything an operator needs: installing, configuring, updating, rolling back, b
 /srv/baza-wiedzy/
 ├── docker-compose.yml
 ├── .env                 # configuration and secrets (chmod 600)
-├── scripts/             # update.sh, rollback.sh, backup.sh, restore.sh
+├── scripts/             # update.sh, rollback.sh, backup.sh, restore.sh (lib/ops.sh: shared lock)
 ├── secrets/tls/         # cert.pem and key.pem, only with TLS_MODE=files
 ├── secrets/ldap/        # ca.pem and bind_password for Active Directory (owner 10001, mode 400)
-├── logs/                # update.log, backup.log
-└── backups/             # created by backup.sh
+└── logs/                # update.log, backup.log; update.previous and releases/<version>/ for rollback.sh
 ```
 
 Data lives in Docker named volumes of the Compose project `baza-wiedzy`: `pgdata` (database), `storage` (uploaded and derived files, mounted at `/data/storage` in `app`, `worker` and `ocr-worker`), `redis-data` (queue), `caddy-data` and `caddy-config` (certificates, including Caddy's internal CA), `clamav-db` (only with the `antivirus` profile). List them with `docker volume ls --filter name=baza-wiedzy`. `docker compose down` keeps them; `docker compose down -v` **deletes all data**.
@@ -112,39 +111,65 @@ On a server with more memory, raise `OCR_MEMORY_LIMIT` first (large scans), then
 
 - Versioning: SemVer. A Git tag `vX.Y.Z` on `main` triggers `.github/workflows/release.yml`. First release: `v0.1.0` (2026-11-12).
 - Before tagging: set `version = "X.Y.Z"` in `pyproject.toml` (the application reads its version from there), move `[Unreleased]` in both changelogs under `## [X.Y.Z] - YYYY-MM-DD`, add a new empty `[Unreleased]`, commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`. Check locally first: `uv run python scripts/check_release.py vX.Y.Z` must print `Release vX.Y.Z matches pyproject.toml and both changelogs.`
-- The workflow (1) refuses the release if the tagged commit is not on `main` (`git merge-base --is-ancestor`; tag the commit of `main` after the release PR is merged, not a commit of a feature branch), if the tag differs from `pyproject.toml` or if a changelog has no `## [X.Y.Z]` section, (2) runs the complete CI (including the smoke test) and the restore test (`make restore-test`, ADR-042), (3) builds and pushes four images for `linux/amd64`: `ghcr.io/<owner>/baza-wiedzy-app`, `-worker`, `-db`, `-proxy`, all tagged `X.Y.Z` (no `latest`). Each image carries the labels `org.opencontainers.image.version`, `.revision` (the commit SHA), `.source` and `.created`. The run summary lists every image with its digest; record them in the release notes.
+- The workflow (1) refuses the release if the tagged commit is not on `main` (`git merge-base --is-ancestor`; tag the commit of `main` after the release PR is merged, not a commit of a feature branch), if the tag differs from `pyproject.toml` or if a changelog has no `## [X.Y.Z]` section, (2) runs the complete CI (including the smoke test) and the restore and update tests (`make restore-test`, ADR-042; `make update-test`, ADR-043), (3) builds and pushes four images for `linux/amd64`: `ghcr.io/<owner>/baza-wiedzy-app`, `-worker`, `-db`, `-proxy`, all tagged `X.Y.Z` (no `latest`). Each image carries the labels `org.opencontainers.image.version`, `.revision` (the commit SHA), `.source` and `.created`. The run summary lists every image with its digest; record them in the release notes.
 - Check what a server runs: `docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' <image>`.
 - Workflow security: actions are pinned to commit SHAs; the default token is read-only (`contents: read`), only the publish job of `release.yml` gets `packages: write`; CI uses no secrets, so pull requests from forks have nothing to leak.
 
-CI (`.github/workflows/ci.yml`, on pushes to `main` and on pull requests) runs three jobs: `quality` (`make lint`: ruff, mypy, import-linter; `make test`; `make docs-check`), `integration` (`make test-db`: PostgreSQL from the project image and Redis) and `images` (`make smoke`: builds the four images for `linux/amd64`, starts `docker-compose.yml`, migrates, requires `/ready` to report 5 × `ok`, then creates a break-glass admin and checks through the proxy: wrong password 401, login, admin panel and audit log 200, logout; and makes, verifies and breaks on purpose a backup of its synthetic data, ADR-041). `quality` and `images` install `age` from the Ubuntu package first; `make test` runs the backup script tests in `tests/ops` (skipped without `age`). The restore test (`.github/workflows/restore-test.yml`) runs on pushes to `main` and pull requests that change `scripts/`, `docker/`, `docker-compose*.yml` or `tests/ops/`, and on every tag (Restore test). Run the same locally before pushing.
+CI (`.github/workflows/ci.yml`, on pushes to `main` and on pull requests) runs three jobs: `quality` (`make lint`: ruff, mypy, import-linter; `make test`; `make docs-check`), `integration` (`make test-db`: PostgreSQL from the project image and Redis) and `images` (`make smoke`: builds the four images for `linux/amd64`, starts `docker-compose.yml`, migrates, requires `/ready` to report 5 × `ok`, then creates a break-glass admin and checks through the proxy: wrong password 401, login, admin panel and audit log 200, logout; and makes, verifies and breaks on purpose a backup of its synthetic data, ADR-041). `quality` and `images` install `age` from the Ubuntu package first; `make test` runs the backup script tests in `tests/ops` (skipped without `age`). The restore test and, in parallel, the update test (`.github/workflows/restore-test.yml`; also on changes to `.env.example` and migrations) run on pushes to `main` and pull requests that change `scripts/`, `docker/`, `docker-compose*.yml` or `tests/ops/`, and on every tag (Restore test). Run the same locally before pushing.
 
 ## Updating
 
+`scripts/update.sh` (Phase 6 stage C, ADR-043) updates the running installation to another release. Run it from the files of the **target** release: its `docker-compose.yml`, `.env.example` and `scripts/` are used.
+
 ```
 cd /srv/baza-wiedzy
-./scripts/update.sh 1.2.0
+git fetch --tags && git checkout v1.2.0         # offline server: copy the release files instead
+./scripts/update.sh 1.2.0 --dry-run              # every check and the plan; nothing is changed
+./scripts/update.sh 1.2.0 --backup               # --backup: make a backup first unless one is fresh
 ```
 
-What `update.sh` does:
-1. Pre-checks: Docker running, free disk space, the new images exist in the registry, `.env` contains all variables listed in the new `.env.example` (otherwise it stops and lists the missing ones).
-2. Runs `backup.sh` (database + files).
-3. Pulls the new images.
-4. Stops `worker` and `ocr-worker` so no jobs run during the migration (a worker that starts before the migration has finished waits for it before its startup work, see First installation).
-5. Runs migrations in a one-off container (`baza-wiedzy migrate`).
-6. Sets `APP_VERSION` in `.env` and starts everything with the release's `docker-compose.yml` (`docker compose up -d`, which recreates `app`, `worker` and `ocr-worker` together; a `worker` still running an old command would leave `/ready` at `no heartbeat for queue preview`).
-7. Waits for `/ready` (up to 120 s).
-8. On failure: automatic rollback to the previous image version and a message explaining whether the database needs to be restored.
-9. Appends the result to `logs/update.log`.
+What `update.sh` does, in this order (it stops at the first problem and says what to do):
+1. **Checks that change nothing**: no backup, restore, update or rollback of the project runs (one lock for all four); Docker answers; `.env` has every variable that `.env.example` of the release sets (compared by **name** only, values are never read or printed; variables only commented out in `.env.example` are optional); `docker compose config` accepts the Compose file with the new version; the installation runs; at least `UPDATE_MIN_FREE_MB` (3072) free for Docker; the four images of the release are present — pulled, or loaded from the offline bundle with `SKIP_PULL=1` — **before anything is stopped**; the database schema is not newer than the release (that would be a rollback).
+2. **A fresh backup**: the newest successful backup of this project (`backup.sh status --latest`) is younger than `UPDATE_BACKUP_MAX_AGE_HOURS` (24). Otherwise it stops (exit 13); with `--backup` it runs `scripts/backup.sh` first.
+3. Stops `worker` and `ocr-worker`; users keep working on the old version during the migration.
+4. `baza-wiedzy migrate` in a one-off container of the new release.
+5. Writes `APP_VERSION` into `.env` (same file, mode and owner) and starts everything with the new images (`docker compose up -d`, which recreates `app`, `worker` and `ocr-worker` together).
+6. Waits for `/ready` to report 5 × `ok` (database, Redis, schema, `worker` with the `preview` queue, `ocr-worker`), at most `UPDATE_READY_TIMEOUT` (180 s).
+7. **Checks after the update**: the login page answers, `baza-wiedzy search-probe` (one search through the whole search path; prints a count and a time only), `baza-wiedzy search-check`. A real login with your account stays a manual check (the script has no credentials).
 
-Migrations follow expand/contract, so the previous app version normally still works with the new schema. If a release contains a migration that is not backward compatible, the release notes say so and rollback requires restoring the backup.
+Every line goes to the output and to `logs/update.log` (versions, counts, durations; never secrets, file names or titles), refusals included. `update.sh` also keeps the Compose file of the release it replaced in `logs/releases/<version>/` and its number in `logs/update.previous` for `rollback.sh`. Running it again for the same version repairs an interrupted update and otherwise prints `already at <version> and ready: nothing to do`.
+
+Expected end: `updated 1.1.0 -> 1.2.0 in N s (unavailable about N s); login page, search probe and search-check OK`.
+
+**Unavailability** (measured with `make update-test` on a development machine, synthetic data, no migrations): about 9 s during which the login page through the proxy does not answer, 12 s until `/ready` reports 5 × `ok` (workers included); the whole update 26 s, 29 s with a backup of a small installation. On 20,000 synthetic documents (`make perf-update N=20000`): the update with `--backup` took 144 s (the backup itself about 110 s, done while users keep working), the update with a fresh backup 33 s, the rollback 25 s; the login page was unavailable about 9 s and `/ready` reported 5 × `ok` after 12 s each time, so the outage does not grow with the number of documents. Migrations add their own time, but users keep working on the old version while they run (only the restart is an outage). Tell users before an update; a friendly "update in progress" page from the proxy is in the backlog (ADR-043).
+
+| Exit code | Meaning | What to do |
+|---|---|---|
+| 0 | Updated, or already at that version | — |
+| 1 | Unexpected failure (the message names the line) | Read the output; run again once the cause is fixed |
+| 2 | Wrong usage or configuration; Docker or the database does not run | Fix as the message says |
+| 5 | A backup, restore, update or rollback of this project runs | Wait, then run again |
+| 6 | Not enough disk space for the images | Free space; keep the images of releases with backups (ADR-042) |
+| 10 | The database is newer than that release | That is a rollback: `scripts/rollback.sh <version>` |
+| 11 | `.env` misses variables of the release (listed by name), or the Compose file is invalid | Add them (meaning and defaults in `.env.example`), run again |
+| 12 | Images of the release not available | Check the version, network and `docker login ghcr.io`; offline: `docker load` the bundle |
+| 13 | No fresh backup, or the backup made with `--backup` failed | `--backup`, or `scripts/backup.sh` (Backup, Troubleshooting) |
+| 14 | The migration failed; the old version still serves users, workers are stopped | Read the error, fix, run again; meanwhile `docker compose up -d worker ocr-worker`; a damaged database: restore the backup from before the update |
+| 15 | The new version does not become ready | `docker compose logs app worker ocr-worker`; go back with `scripts/rollback.sh` |
+| 16 | Updated and running, a check after the update failed | Login page or search probe: `docker compose logs app`; `search-check`: `reindex-search --missing` (`--all` when the changelog says so) |
+
+Migrations are expand-only (`expand/contract`), so the previous release still runs on the new schema; a release with a migration that is not backward compatible marks it (`contract = True`, ADR-043), says so in its changelog, and then a rollback is refused (only a restore of the backup from before the update helps).
 
 ### Rollback
 
 ```
-./scripts/rollback.sh 1.1.0
+./scripts/rollback.sh --dry-run        # back to the release update.sh replaced (logs/update.previous)
+./scripts/rollback.sh                  # or: ./scripts/rollback.sh 1.1.0
 ```
 
-Switches `APP_VERSION` back and restarts. If the schema changed incompatibly, restore the pre-update backup (see Restore).
+`rollback.sh` uses the images and the Compose file of the older release (kept by `update.sh` in `logs/releases/<version>/`, else from the git tag; `--compose-file` otherwise). It checks the images (pulled before anything stops), that the database is not older than that release (exit 10: that is an update), and asks the **current** release whether a migration in between is marked as contract (exit 17: restore the backup from before the update instead, see Restore). Then it stops the workers, writes `APP_VERSION`, starts everything, waits for `/ready` (the schema check says `ok (schema newer than application)`), runs `search-check` (and `reindex-search --missing` for what differs) and `previews --missing`. Exit codes: 0, 1, 2, 5, 10, 12, 15, 16 as for `update.sh`, 17 contract migration. Measured: 22 s, the login page unavailable about 9 s.
+
+**Limits, honestly**: the database keeps its newer schema and everything written by the newer release. The older release ignores columns and tables it does not know; documents processed by the newer release keep its results (e.g. text extracted by a newer extractor); a document that needs a feature of the newer release behaves as before that release. A rollback is for "the new version does not work", not for undoing data: to return to the state before the update, restore the backup that `update.sh` required. Rollback works to releases from 0.6.0 on (the schema comparison uses functions every release since 0.6.0 has); for older ones follow the steps by hand: stop `worker` and `ocr-worker`, set `APP_VERSION`, `docker compose -f <compose file of that release> --project-directory /srv/baza-wiedzy up -d`.
 
 ### Offline server
 
@@ -174,7 +199,7 @@ docker load -i baza-wiedzy-images-X.Y.Z.tar          # lists 6 "Loaded image" li
 docker compose up -d --pull never
 ```
 
-Later, `update.sh` with `SKIP_PULL=1` (Phase 6). Requirement: Docker Engine with the containerd image store (default for new installations of Docker Engine 29+; check: `docker info -f '{{.DriverStatus}}'` shows `io.containerd.snapshotter.v1`). The digest-pinned `redis` and `clamav` references are resolved from the loaded images only with that store; with the older store `up --pull never` fails with `No such image` for them.
+Updates later: load the bundle of the new release the same way, then `SKIP_PULL=1 ./scripts/update.sh X.Y.Z` (Updating; it refuses when an image is not loaded). Requirement: Docker Engine with the containerd image store (default for new installations of Docker Engine 29+; check: `docker info -f '{{.DriverStatus}}'` shows `io.containerd.snapshotter.v1`). The digest-pinned `redis` and `clamav` references are resolved from the loaded images only with that store; with the older store `up --pull never` fails with `No such image` for them.
 
 ### After changing search configuration
 
@@ -208,9 +233,9 @@ The directory is written as `.partial-<stamp>/` and renamed only when complete a
 | `scripts/backup.sh --dry-run` | Only the plan: sizes, free space, recipients, what the retention would remove; writes nothing |
 | `scripts/backup.sh verify <dir> [--identity <key file>]` | Checksums and age format; with a private key also decrypts both files and reads them (`pg_restore --list`, `tar -t`, count of originals against the manifest) |
 | `scripts/backup.sh prune [--dry-run]` | Apply the retention alone |
-| `scripts/backup.sh status [--age-seconds]` | Show `status.json`; `--age-seconds` prints the seconds since the last success (monitoring) |
+| `scripts/backup.sh status [--age-seconds \| --latest]` | Show `status.json`; `--age-seconds` prints the seconds since the last success (monitoring); `--latest` the directory of the last successful backup (used by `update.sh`) |
 
-Options for all commands: `--env-file <file>` (default `./.env`), `--project <name>` (default `baza-wiedzy`), `--compose-file <file>`. Exit codes: `0` done, `1` backup failed, `2` wrong usage or configuration, `3` backup done but the remote copy failed, `4` verification failed, `5` another backup is running, `6` not enough disk space, `7` inconsistent twice (versions deleted during both attempts; run again later). The output contains counts, sizes and durations only — never file names, titles or secrets.
+Options for all commands: `--env-file <file>` (default `./.env`), `--project <name>` (default `baza-wiedzy`), `--compose-file <file>`. Exit codes: `0` done, `1` backup failed, `2` wrong usage or configuration, `3` backup done but the remote copy failed, `4` verification failed, `5` another backup is running, or a restore, update or rollback of the same project (one lock, ADR-043), `6` not enough disk space, `7` inconsistent twice (versions deleted during both attempts; run again later). The output contains counts, sizes and durations only — never file names, titles or secrets.
 
 **Consistency while the system runs.** The dump is a snapshot; originals never change after upload, and every version in the dump must have its file in the archive. A version uploaded during the backup is simply not in it. A version deleted permanently during the backup (after the dump, before its file was archived) would make the backup restore a version without a file: such a backup is **inconsistent** and discarded, and the whole backup is made again at once (`retrying once: a new dump without the deleted versions`); if versions are deleted during the second attempt too, the run ends with exit code 7 and `status.json` says `"last_message": "inconsistent: N versions deleted during the backup"` — run it again later. A missing original of a version that **still exists** is something else: damaged storage, exit code 1 with the document and version IDs (see Troubleshooting).
 
@@ -314,7 +339,7 @@ What it does, in this order (it stops at the first failure):
 7. **Reconciliation** (the Redis queue is not in the backup): `baza-wiedzy reprocess --after-restore` queues every version that was waiting or being processed when the backup was made, and every interrupted OCR (no worker runs yet, so nothing is "in progress" any more); `search-check`, and `reindex-search --missing` for what differs (index refreshes that were only in the queue, e.g. a title changed just before the backup); `previews --missing` (previews are not in the backup).
 8. Starts every service, waits for `/ready` (at most 3 minutes) and compares the counts of documents, versions and files with the manifest.
 
-Expected end of the output: `restored into project <P>: N documents, N versions, N files, /ready ok, N s`. Exit codes: `0` restored, `1` failed (fix the cause, then run again with `--force-overwrite`), `2` wrong usage, `4` the backup does not verify, `5` another restore into this project runs, `8` the target has data, `9` the target runs and has data (never overwritten), `10` the backup is from another release. The output holds counts, durations and random IDs only.
+Expected end of the output: `restored into project <P>: N documents, N versions, N files, /ready ok, N s`. Exit codes: `0` restored, `1` failed (fix the cause, then run again with `--force-overwrite`), `2` wrong usage, `4` the backup does not verify, `5` a backup, restore, update or rollback of this project runs (one lock, ADR-043), `8` the target has data, `9` the target runs and has data (never overwritten), `10` the backup is from another release. The output holds counts, durations and random IDs only.
 
 **A backup from another release** (exit 10): restore it with the release of the manifest (`"app_version"`: set `APP_VERSION` to it in the target's `.env`), then update to the current release with `scripts/update.sh` (Phase 6 stage C; until then the steps of "Updating"). `--any-db-image` restores despite another db image and rebuilds the whole search index (`reindex-search --all`); use it only when the image of that release is gone. To keep that from happening: never delete images (GHCR, `docker image prune`) or offline bundles of a release that a kept backup may come from — up to 6 months back with the default retention (ADR-042).
 
@@ -406,6 +431,8 @@ What runs where: the web application (`app`) stores uploads and enqueues them; t
 | `storage-cleanup [--older-than HOURS] [--orphans-older-than HOURS] [--remove-many-orphans]` | remove files of interrupted uploads (`.incoming/`, older than HOURS, default 1), expired upload batches with their undecided possible duplicates (`.batches/`, older than `UPLOAD_BATCH_HOURS`, 24), files of deleted versions whose removal failed (`doc_file_deletions`, ADR-038) and originals that no version refers to (older than `--orphans-older-than`, default 24 hours, at least 1; a file just stored by an upload whose transaction has not committed yet is always younger). More than max(10, 1% of all originals) unreferenced originals are **not** removed (usually a wrong `DATABASE_URL` or a database restored without its files): check, then repeat with `--remove-many-orphans`. Exit code 1 when something could not be removed or the brake stopped | `Removed 0 orphaned incoming file(s) from /data/storage/.incoming.`, `Removed 0 expired upload batch(es) from /data/storage/.batches (older than UPLOAD_BATCH_HOURS=24).`, `Files of deleted versions removed: 0; still failing: 0.`, `Originals that no version refers to: 0 of N; removed 0.` |
 | `storage-cleanup --dry-run` | what would be removed, nothing removed; also counts versions without their original file (exit 1 when there are any, or too many orphans) | `Dry run: nothing is removed.` … `Versions without their original file: 0 of 11.` |
 | `schema-compare REVISION …` | compare migration revisions (e.g. `schema_revisions` of a backup manifest) with the migrations of this release; no database (`restore.sh` runs it) | `same` (or `older`, `newer`), `code heads: …` |
+| `rollback-check HEAD …` | can the release with these script heads run on this schema? Run in the current image by `rollback.sh`; no database; exit 3 when a migration in between is marked `contract = True` | `Revisions newer than the target: 0` … `The target runs on this schema (expand-only migrations).` |
+| `search-probe` | one search over every document through the whole search path (`update.sh` after an update); prints a count and a time, never the query | `Search probe: 12 result(s), 85 ms.` |
 | `search-check` | compare the search index with the extracted text (identifiers only; exit 1 on a difference) | `Extracted versions: 26` … `Search index OK.` |
 | `reindex-search --missing` | index what `search-check` reports, remove orphaned rows | `Indexed 1 version(s); removed 0 orphaned; took 0.2 s.` |
 | `reindex-search --all` | rebuild the whole index (after a dictionary or configuration change) | the same line with the total |
@@ -445,6 +472,8 @@ Everything goes through the `Makefile` (run from Git Bash on Windows or from a L
 | `make perf-preview DOCS=40` | Page preview cost on synthetic PDFs (manual, never in CI; a few minutes): renders text PDFs of 1–60 pages and scans of 1–8 pages with the production child process, one CPU and 2 GB; prints seconds per document and page, KB per page and per document, and the disk estimate for 1,000 and 20,000 documents. Output also in `perf-results/preview-*.txt` (not committed) |
 | `make restore-test` | Restore test (Restore test above; also in CI): backup of a synthetic source project, refusals, restore into a second project, comparison (about 3 minutes without the image build) | `Restore test passed: backup N s, restore N s, whole test N s` |
 | `make perf-backup N=20000` | Backup and restore on N synthetic documents (manual, never in CI; about 15 minutes for 20,000): backup time and size, search times during the backup, restore time (RTO); results in `perf-results/` | `# Backup and restore, 20000 synthetic documents` and four lines |
+| `make update-test` | Update test (also in CI): the previous release (newest tag before HEAD, built from a git worktree) seeded by its own code, `update.sh` refusals (no fresh backup 13, lock held 5), dry run, update with `--backup` while the login page is probed, the same version again (nothing to do), `rollback.sh`, update again; data, searches of three roles, versions and previews compared after each step (about 3 minutes without building) | `Update test passed: update X -> Y took N s (with the backup), login page unavailable about N s; whole test N s` |
+| `make perf-update N=20000` | Update, rollback and update again on N synthetic documents, timed (manual; give `UPDATE_TEST_WORK_DIR` on a disk with about 15 GB free, the backup is written there) | three lines `…: N s; login page through the proxy unavailable N s; until /ready 5 x ok N s` |
 | `make relevance DIR=<documents> QUERIES=<file> AS=<user> [TOP=5] [ONLY=1] [OCR=1]` | Relevance check with your own documents and queries on the **local development stack** (`make up` first; the user must exist and may upload). Uploads every file of DIR as a draft of that user (again only if new), waits for processing, runs each query of the file as that user and prints the first TOP results with score, title, file name, where the hit is and a fragment; `ONLY=1` hides other documents the user can see. Query file: UTF-8, one query per line, `#` comments, optional `query => part of the expected title or file name` (OK/MISSING). **The repository is public: DIR and QUERIES must be outside it** (refused otherwise; typical names are in `.gitignore`); never commit, paste or attach the output. Details: [search.md](search.md#golden-tests); it waits for OCR of the scans, marks hits in OCR text "(OCR)", and `OCR=1` starts large scans on hold |
 | `make seed-samples` | Reserved for loading synthetic sample documents (not available yet) |
 
@@ -471,8 +500,10 @@ Local stack: `cp .env.example .env` once and set `SECRET_KEY` to a generated val
 | `backup.sh` exit code 7, `"last_message": "inconsistent: …"` | Versions were deleted permanently while the backup and its automatic second attempt ran (a big clean-up, an import being undone) | Nothing is damaged and no backup was changed; run `scripts/backup.sh` again when the deleting is over |
 | `restore.sh` exit code 9 or 8 | The target project has data (9: and runs) — usually a wrong `--project` or `--env-file` | Check both: a restore beside a running installation needs its own project name and env file. Into an existing installation only after stopping it, with `--force-overwrite` (its data is lost) |
 | `restore.sh` exit code 10 | The backup is from another release (schema or db image) | Set `APP_VERSION` of the target to `app_version` from `manifest.json`, restore, then update (Restore) |
+| `update.sh` or `rollback.sh` stops with an exit code | A check failed or a step did not finish (the output says which and what to do) | The exit code table in Updating; the run is logged in `logs/update.log`. Running `update.sh` again for the same version is safe |
+| After an update, `/ready` says `no heartbeat for queue preview` | A worker of the old release still runs (started by hand with an old Compose file) | `docker compose up -d` with the release's files; `update.sh` recreates the workers together with `app` |
 | `restore.sh` stops at `storage-cleanup --dry-run` with `Versions without their original file: N` | The file archive was not restored completely (disk full, damaged archive) | Free space or take another backup, then run again with `--force-overwrite` |
-| `backup.sh` exit code 5 | Another backup is still running (or hangs) | `ps aux \| grep backup.sh`; a crashed run releases the lock by itself |
+| `backup.sh` exit code 5 | Another backup, or a restore, update or rollback of the project is still running (or hangs) | `ps aux \| grep -E 'backup\|restore\|update\|rollback'`; a crashed run releases the lock by itself (the lock file `/run/lock/baza-wiedzy-ops-<project>.lock` may stay; it is not the lock) |
 | A document is "gotowe" but not found | Not indexed (an event was not delivered), or the user may not see it (draft of someone else, archived, processing failed) | `docker compose exec app baza-wiedzy search-check`; then `reindex-search --missing`; undelivered events: `docker compose exec app baza-wiedzy events redeliver`, `docker compose logs worker \| grep outbox` |
 | Search shows "Wyszukiwanie trwało zbyt długo" or "posortowane według daty" | A very general query exceeded `SEARCH_TIMEOUT_MS` | Expected for single very common words; frequent for normal queries: database load (`docker compose exec db psql -U postgres -c 'SELECT count(*) FROM pg_stat_activity'`), memory of `db`; see [search.md](search.md#performance-target) |
 | Uploaded files stay "oczekuje" (`pending`) | Worker or Redis down, or the job was lost while Redis was down | `docker compose ps`, `docker compose logs worker redis`; once both run, a worker restart (`docker compose restart worker`) or `docker compose exec app baza-wiedzy reprocess --stuck` enqueues waiting versions again |

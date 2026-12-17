@@ -1,6 +1,6 @@
 # Changelog
 
-> Applies to: v0.6.0 · Last reviewed: 2026-12-16
+> Applies to: v0.6.0 · Last reviewed: 2026-12-17
 
 Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
@@ -12,12 +12,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 - **Restore** (Phase 6 stage B, ADR-042): `scripts/restore.sh` restores a backup into an empty installation (a new machine or a separate Compose project): verification, database, files, migrations, a brake for missing files, removal again of files deleted before the backup, reconciliation of work that was only in the Redis queue (waiting and interrupted processing and OCR, index refreshes, page previews), `/ready` and counts against the manifest. Refuses a target with data (exit 8, `--force-overwrite` for a stopped one), a running target with data always (exit 9), and a backup of another release (exit 10: schema or db image); `--dry-run` shows the plan. Runbook for an empty machine and the measured RTO in deployment-operations.md.
 - `make restore-test`: backup and restore of a synthetic installation into a second project with a comparison of search results (three roles), versions, categories, previews, text and audit; in CI on every tag (images are published only after it passes) and on changes to scripts, Docker and Compose files. `make perf-backup N=20000` (manual) measures backup and restore on the synthetic corpus.
 - CLI: `baza-wiedzy schema-compare`, `storage-cleanup --dry-run` (also counts versions without their original file), `reprocess --after-restore`.
+- **Updates and rollbacks** (Phase 6 stage C, ADR-043): `scripts/update.sh <version>` checks everything first (lock, `.env` against the release's `.env.example` by name, `docker compose config`, disk, images pulled or loaded before anything stops, schema), requires a backup younger than 24 hours (`--backup` makes one), stops the workers, migrates, starts the new release, waits for `/ready` 5 × ok and checks the login page, a search probe and `search-check`; `--dry-run`; exit codes 0–16 with what to do; `logs/update.log`. `scripts/rollback.sh [<version>]` returns to the previous release on the newer schema (refused after a contract migration), then reconciles the search index and previews. Measured outage about 10 s.
+- One operations lock per Compose project for backup, restore, update and rollback (`scripts/lib/ops.sh`).
+- `make update-test` (also in CI): the previous release, seeded by its own code, updated, rolled back and updated again with data, searches, versions and previews compared; `make perf-update N=20000` (manual).
+- CLI: `baza-wiedzy rollback-check`, `baza-wiedzy search-probe`; `backup.sh status --latest`.
 
 ### Changed
 - Backup documentation: the night window is a measured recommendation (search p95 479 ms without and 579 ms during a backup on 20,000 synthetic documents, four people searching).
 - `backup.sh` reports an unexpected failure with its line, and the first lines of PostgreSQL's message when the dump fails; it no longer fails on a database without files or held duplicates, or on a large database (the stream that reads the storage keys stops reading early); `backup.sh verify --identity` no longer fails on a large dump for the same reason, and `restore.sh` drains the dump too. `make smoke` backs up 30,000 extra versions with one-byte files to catch this kind of failure in CI.
 - `baza-wiedzy previews --missing` also renders again previews marked ready whose files are missing (after a restore: backups leave the previews out).
 - Dependabot: the `uv` entry also has the 14-day cooldown (ADR-035), now checked for every entry by a test.
+- `backup.sh` exit code 5 and `restore.sh` exit code 5 also mean "a restore, update or rollback of the same project runs" (the shared lock); `restore.sh` and `backup.sh` resolve relative paths of the Compose file against the installation directory.
+- The server layout no longer shows `backups/` inside the installation directory (`BACKUP_DIR` must be outside it); `logs/` holds `update.log`, `update.previous` and `releases/`.
 
 ### Removed
 - The documented `env.backup` (a copy of `.env` inside each backup): secrets are kept separately now (deployment-operations.md, Backup).

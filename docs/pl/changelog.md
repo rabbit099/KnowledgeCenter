@@ -1,6 +1,6 @@
 # Dziennik zmian
 
-> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
+> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-17
 
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowanie: [SemVer](https://semver.org/lang/pl/).
 
@@ -12,12 +12,18 @@ Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowan
 - **Odtwarzanie** (Faza 6 etap B, ADR-042): `scripts/restore.sh` odtwarza kopię na pustą instalację (nową maszynę albo osobny projekt Compose): weryfikacja, baza, pliki, migracje, hamulec dla brakujących plików, ponowne usunięcie plików usuniętych przed kopią, uzgodnienie pracy, która była tylko w kolejce Redis (czekające i przerwane przetwarzanie i OCR, odświeżenia indeksu, podglądy stron), `/ready` i liczby wobec manifestu. Odmawia przy celu z danymi (kod 8, `--force-overwrite` dla zatrzymanego), zawsze przy działającym celu z danymi (kod 9) i przy kopii z innego wydania (kod 10: schemat albo obraz db); `--dry-run` pokazuje plan. Runbook dla pustej maszyny i zmierzone RTO w deployment-operations.md.
 - `make restore-test`: kopia i odtworzenie syntetycznej instalacji do drugiego projektu z porównaniem wyników wyszukiwania (trzy role), wersji, kategorii, podglądów, tekstu i audytu; w CI przy każdym tagu (obrazy są publikowane dopiero po jego przejściu) i przy zmianach skryptów, plików Docker i Compose. `make perf-backup N=20000` (ręcznie) mierzy kopię i odtworzenie na syntetycznym korpusie.
 - CLI: `baza-wiedzy schema-compare`, `storage-cleanup --dry-run` (liczy też wersje bez pliku oryginału), `reprocess --after-restore`.
+- **Aktualizacje i wycofania** (Faza 6 etap C, ADR-043): `scripts/update.sh <wersja>` najpierw wszystko sprawdza (blokada, `.env` wobec `.env.example` wydania po nazwach, `docker compose config`, dysk, obrazy pobrane lub wczytane, zanim cokolwiek zostanie zatrzymane, schemat), wymaga kopii młodszej niż 24 godziny (`--backup` ją wykonuje), zatrzymuje workery, migruje, uruchamia nowe wydanie, czeka na `/ready` 5 × ok i sprawdza stronę logowania, wyszukiwanie próbne i `search-check`; `--dry-run`; kody wyjścia 0–16 z opisem, co zrobić; `logs/update.log`. `scripts/rollback.sh [<wersja>]` wraca do poprzedniego wydania na nowszym schemacie (odmowa po migracji contract), potem uzgadnia indeks wyszukiwania i podglądy. Zmierzona przerwa około 10 s.
+- Jedna blokada operacji na projekt Compose dla kopii, odtwarzania, aktualizacji i wycofania (`scripts/lib/ops.sh`).
+- `make update-test` (także w CI): poprzednie wydanie wypełnione przez własny kod, zaktualizowane, wycofane i ponownie zaktualizowane, z porównaniem danych, wyszukiwań, wersji i podglądów; `make perf-update N=20000` (ręcznie).
+- CLI: `baza-wiedzy rollback-check`, `baza-wiedzy search-probe`; `backup.sh status --latest`.
 
 ### Zmieniono
 - Dokumentacja kopii: okno nocne jako zmierzone zalecenie (p95 wyszukiwania 479 ms bez kopii i 579 ms w jej trakcie na 20 000 syntetycznych dokumentów, cztery osoby szukające jednocześnie).
 - `backup.sh` zgłasza nieoczekiwany błąd z numerem wiersza, a przy nieudanym dumpie pierwsze wiersze komunikatu PostgreSQL; nie kończy się już błędem przy bazie bez plików albo bez wstrzymanych duplikatów ani przy dużej bazie (strumień czytający klucze plików przestawał czytać za wcześnie); `backup.sh verify --identity` z tego samego powodu nie zawodzi już przy dużym dumpie, a `restore.sh` też doczytuje dump do końca. `make smoke` wykonuje kopię 30 000 dodatkowych wersji z jednobajtowymi plikami, żeby taki błąd wychodził w CI.
 - `baza-wiedzy previews --missing` renderuje też ponownie podglądy oznaczone jako gotowe, których plików brakuje (po odtworzeniu: kopie pomijają podglądy).
 - Dependabot: wpis `uv` też ma 14-dniową karencję (ADR-035), teraz sprawdzaną testem dla każdego wpisu.
+- Kod wyjścia 5 `backup.sh` i `restore.sh` oznacza też „trwa odtwarzanie, aktualizacja lub wycofanie tego samego projektu” (wspólna blokada); `restore.sh` i `backup.sh` rozwiązują ścieżki względne pliku Compose względem katalogu instalacji.
+- Układ na serwerze nie pokazuje już `backups/` wewnątrz katalogu instalacji (`BACKUP_DIR` musi być poza nim); `logs/` zawiera `update.log`, `update.previous` i `releases/`.
 
 ### Usunięto
 - Opisany wcześniej `env.backup` (kopia `.env` w każdej kopii): sekrety są teraz przechowywane osobno (deployment-operations.md, Backup).
