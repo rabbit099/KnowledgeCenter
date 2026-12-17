@@ -16,7 +16,8 @@ Angielska wersja tej dokumentacji: [`../en/`](../en/README.md).
 | [user-guide.md](user-guide.md) | Wyszukiwanie dla użytkowników i administratora: składnia, odmiana, numery i kody, ograniczenia, widoczność, prywatność, polecenia operatora |
 | [ingestion-and-ocr.md](ingestion-and-ocr.md) | Przetwarzanie uploadu, wyciąganie tekstu z każdego formatu, OCR |
 | [auth-and-permissions.md](auth-and-permissions.md) | Logowanie przez Active Directory, role, katalog uprawnień, audyt |
-| [deployment-operations.md](deployment-operations.md) | Instalacja, konfiguracja, aktualizacje, rollback, backup, monitoring |
+| [installation.md](installation.md) | Pierwsza instalacja na serwerze krok po kroku (runbook z listą kontrolną) |
+| [deployment-operations.md](deployment-operations.md) | Konfiguracja, aktualizacje, wycofanie, backup, odtwarzanie, harmonogram, monitoring (Zabbix), rozwiązywanie problemów |
 | [modules/documents.md](modules/documents.md), [modules/ingestion.md](modules/ingestion.md), [modules/search.md](modules/search.md) | Dla każdego modułu: zakres, zależności, uprawnienia, tabele, zdarzenia, punkty rozszerzeń |
 | [decisions.md](decisions.md) | Rejestr decyzji (ADR), założenia i otwarte pytania |
 | [changelog.md](changelog.md) | Co zmieniło się w każdej wersji |

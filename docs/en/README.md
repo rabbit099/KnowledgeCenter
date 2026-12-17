@@ -16,7 +16,8 @@ Polish version of this documentation: [`../pl/`](../pl/README.md).
 | [user-guide.md](user-guide.md) | Search for users and administrators: syntax, inflection, numbers and codes, limits, visibility, privacy, operator commands |
 | [ingestion-and-ocr.md](ingestion-and-ocr.md) | Upload pipeline, text extraction per format, OCR |
 | [auth-and-permissions.md](auth-and-permissions.md) | Active Directory login, roles, permission catalog, audit |
-| [deployment-operations.md](deployment-operations.md) | Installation, configuration, updates, rollback, backup, monitoring |
+| [installation.md](installation.md) | First installation on a server, step by step (runbook with a checklist) |
+| [deployment-operations.md](deployment-operations.md) | Configuration, updates, rollback, backup, restore, schedule, monitoring (Zabbix), troubleshooting |
 | [modules/documents.md](modules/documents.md), [modules/ingestion.md](modules/ingestion.md), [modules/search.md](modules/search.md) | Per module: scope, dependencies, permissions, tables, events, extension points |
 | [decisions.md](decisions.md) | Decision log (ADR), assumptions and open questions |
 | [changelog.md](changelog.md) | What changed in each version |

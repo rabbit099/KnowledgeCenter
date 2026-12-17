@@ -98,14 +98,13 @@ Na serwerze z większą pamięcią podnieś najpierw `OCR_MEMORY_LIMIT` (duże s
 
 ## Pierwsza instalacja
 
-1. Skopiuj `docker-compose.yml`, `.env.example` i `scripts/` do `/srv/baza-wiedzy/`; zmień nazwę `.env.example` na `.env` i wypełnij; `chmod 600 .env`.
-2. Zaloguj się do rejestru. Pakiety GHCR są **domyślnie prywatne**, więc serwer potrzebuje tokenu: utwórz osobisty token dostępu GitHub (classic) wyłącznie z zakresem `read:packages`, najlepiej dla osobnego konta z prawem odczytu repozytorium, a potem na serwerze: `echo "<token>" | docker login ghcr.io -u <użytkownik-github> --password-stdin` (oczekiwane: `Login Succeeded`; dane logowania trafiają do `~/.docker/config.json` użytkownika uruchamiającego Dockera, chroń ten plik). Bez tego `docker compose pull` kończy się błędem `denied` albo `unauthorized`. Odnów token przed wygaśnięciem; to samo dotyczy maszyny budującej pakiet offline.
-3. Ustaw `APP_VERSION` i `IMAGE_PREFIX`, potem uruchom: `docker compose pull && docker compose up -d`. Wszystkie cztery obrazy projektu (`app`, `worker`, `db`, `proxy`) pochodzą z GHCR; nic nie jest budowane na serwerze.
-4. Uruchom migracje: `docker compose run --rm app baza-wiedzy migrate`. Worker uruchomiony w kroku 3 na to czeka: dopóki schemat nie jest na wszystkich głowach migracji, loguje `worker startup: waiting for database migrations (schema: not migrated); run baza-wiedzy migrate` (raz na minutę), a swoje zadania startowe (odzyskiwanie, outbox) wykonuje dopiero potem. To samo dotyczy środowiska deweloperskiego: `make up`, a potem `make migrate`.
-5. Utwórz pierwszego admina: `docker compose exec app baza-wiedzy create-admin bw-admin` (dwa razy pyta o hasło; 14–256 znaków), potem zaloguj się na `https://<PUBLIC_HOSTNAME>/login`.
-6. Sprawdź, czy `https://<PUBLIC_HOSTNAME>/ready` zwraca OK.
-7. Zaloguj się jako admin, skonfiguruj mapowanie grup AD, przetestuj logowanie z AD.
-8. Zaplanuj backupy (patrz niżej).
+Pełny runbook, od pustej VM do monitorowanej instalacji z kopiami i przetestowanym odtwarzaniem, to [installation.md](installation.md) (każdy krok oznaczony: człowiek albo skrypt). W skrócie:
+
+1. Ubuntu 24.04, Docker Engine 29+ (magazyn obrazów containerd), `git`, `age`, `logrotate`.
+2. `git clone --branch vX.Y.Z` repozytorium do `/srv/baza-wiedzy` (offline: pliki wydania z paczki).
+3. `docker login ghcr.io` tokenem wyłącznie z `read:packages` (pakiety GHCR są domyślnie prywatne; bez tego `docker compose pull` kończy się błędem `denied` albo `unauthorized`) albo `docker load` paczki offline.
+4. `.env` z `.env.example` (`chmod 600`), nowe sekrety; pliki TLS; `docker compose pull && docker compose up -d`; `docker compose run --rm app baza-wiedzy migrate` (worker na to czeka i do tego czasu raz na minutę loguje `worker startup: waiting for database migrations (schema: not migrated); run baza-wiedzy migrate`; to samo dotyczy środowiska deweloperskiego: `make up`, a potem `make migrate`); `/ready` 5 × `ok`.
+5. `docker compose exec app baza-wiedzy create-admin bw-admin` (konto awaryjne), AD (auth-and-permissions.md), pierwsza kopia i test odtwarzania, `sudo scripts/install_schedule.sh`, Zabbix.
 
 ## Wydania
 
@@ -305,11 +304,7 @@ Użyj osobnego klucza SSH, który może pisać tylko do tego katalogu na serwerz
 
 **Obciążenie**: `pg_dump` i `tar` działają z priorytetem `BACKUP_NICE` i klasą I/O „idle”, `pg_dump` jednym procesem; na syntetycznych danych `make smoke` kopia trwa 2–3 sekundy.
 
-**Okno nocne (zalecane).** Kopia nie blokuje wyszukiwania, ale spowalnia je w czasie trwania. Pomiar `make perf-backup N=20000` (2026-12-16; syntetyczny korpus, 25 532 wersji, 5,7 GB plików; maszyna deweloperska z dyskiem NVMe; cztery osoby szukające jednocześnie, 800 wyszukiwań bez kopii i 1105 w jej trakcie): kopia trwała 125 s; p50 wyszukiwania 211 ms → 235 ms, a **p95 479 ms → 579 ms** w trakcie kopii, powyżej celu 500 ms (CLAUDE.md sekcja 10). Planuj kopię poza godzinami pracy (przykład niżej: 02:15). Kopia ręczna w ciągu dnia (np. przed aktualizacją) jest w porządku: wyszukiwania zwalniają o około 100 ms na dwie minuty jej trwania. Powtórz pomiar na serwerze produkcyjnym przed startem: `make perf-backup N=20000` uruchamia własne syntetyczne projekty obok instalacji i nigdy nie dotyka jej danych (potrzebuje około 3 × 6 GB wolnego miejsca i spokojnej godziny); czas rośnie z objętością plików. Etap E dodaje timer systemd; do tego czasu cron:
-
-```
-15 2 * * * cd /srv/baza-wiedzy && scripts/backup.sh >> /srv/baza-wiedzy/logs/backup.log 2>&1
-```
+**Okno nocne (zalecane).** Kopia nie blokuje wyszukiwania, ale spowalnia je w czasie trwania. Pomiar `make perf-backup N=20000` (2026-12-16; syntetyczny korpus, 25 532 wersji, 5,7 GB plików; maszyna deweloperska z dyskiem NVMe; cztery osoby szukające jednocześnie, 800 wyszukiwań bez kopii i 1105 w jej trakcie): kopia trwała 125 s; p50 wyszukiwania 211 ms → 235 ms, a **p95 479 ms → 579 ms** w trakcie kopii, powyżej celu 500 ms (CLAUDE.md sekcja 10). Planuj kopię poza godzinami pracy (przykład niżej: 02:15). Kopia ręczna w ciągu dnia (np. przed aktualizacją) jest w porządku: wyszukiwania zwalniają o około 100 ms na dwie minuty jej trwania. Powtórz pomiar na serwerze produkcyjnym przed startem: `make perf-backup N=20000` uruchamia własne syntetyczne projekty obok instalacji i nigdy nie dotyka jej danych (potrzebuje około 3 × 6 GB wolnego miejsca i spokojnej godziny); czas rośnie z objętością plików. Uruchamia ją o tej porze timer harmonogramu (Harmonogram i rotacja logów); alternatywą jest cron.
 
 ### Sprawdzanie kopii i monitoring
 
@@ -329,7 +324,7 @@ Użyj osobnego klucza SSH, który może pisać tylko do tego katalogu na serwerz
 }
 ```
 
-Dla Zabbixa (pozycje w etapie E): `scripts/backup.sh status --age-seconds` (alarm powyżej 93600 s = 26 godzin), `last_exit_code` ≠ 0 i `remote` ≠ `ok`. Raz w miesiącu zweryfikuj najnowszą kopię kluczem prywatnym na komputerze administratora (`verify … --identity`); `make restore-test` (CI przy każdym tagu) automatycznie odtwarza syntetyczną instalację (Odtwarzanie).
+Dla Zabbixa (Monitoring, Zabbix): `backup_age_seconds` ze `scripts/monitor.sh` (to samo co `scripts/backup.sh status --age-seconds`; alarm powyżej 93600 s = 26 godzin) i `backup_last_exit_code` ≠ 0 (3: `remote` ≠ `ok`). Raz w miesiącu zweryfikuj najnowszą kopię kluczem prywatnym na komputerze administratora (`verify … --identity`); `make restore-test` (CI przy każdym tagu) automatycznie odtwarza syntetyczną instalację (Odtwarzanie).
 
 **Usunięte dokumenty w kopiach** (ADR-038): trwałe usunięcie od razu kasuje dane z bazy i wolumenu `storage`, ale każda kopia wykonana wcześniej nadal zawiera dokument, dopóki nie zostanie zrotowana (przy domyślnej retencji do 6 miesięcy, w kopii zdalnej tak długo, jak jej własna retencja). Przy żądaniu usunięcia danych (RODO) podaj wnioskodawcy (albo IOD) ten okres; usuwanie pojedynczych dokumentów z kopii nie jest obsługiwane. Po odtworzeniu starszej kopii usuń takie dokumenty ponownie (log audytowy wymienia `document.delete` i `document.version_delete` z identyfikatorami). Wpisy audytu zostają; ich retencja to otwarte pytanie 2 w decisions.md.
 
@@ -379,6 +374,61 @@ Oczekiwany koniec wyjścia: `restored into project <P>: N documents, N versions,
 
 `make perf-backup N=20000` (ręcznie) mierzy czas i rozmiar kopii, czasy wyszukiwania w trakcie kopii i czas odtworzenia (RTO) na syntetycznym korpusie `make perf` z plikiem losowych bajtów dla każdej wersji; wyniki w `perf-results/` (nie trafiają do repozytorium).
 
+## Harmonogram i rotacja logów
+
+Faza 6 etap E. Regularne prace uruchamiają **timery systemd** instalowane przez `scripts/install_schedule.sh` (alternatywa: cron, poniżej). Każde zadanie korzysta z blokady operacji, więc kopia, sprzątanie, aktualizacja i odtwarzanie tej samej instalacji nigdy się nie nakładają; zadanie, które zastanie blokadę zajętą, kończy się kodem 5 i rusza ponownie o swojej następnej porze.
+
+| Timer (`<projekt>-…`) | Domyślna pora (ustawienie w `.env`, `OnCalendar` systemd) | Uruchamia | Wynik |
+|---|---|---|---|
+| `backup` | `SCHEDULE_BACKUP="*-*-* 02:15:00"` | `scripts/backup.sh` | `logs/backup.log`, `BACKUP_DIR/status.json` |
+| `storage-cleanup` | `SCHEDULE_STORAGE_CLEANUP="Sun *-*-* 03:30:00"` | `scripts/storage_cleanup.sh` (`baza-wiedzy storage-cleanup` w `app`) | `logs/storage-cleanup.log` |
+| `metrics` | `SCHEDULE_METRICS="*:0/5"` | `scripts/monitor.sh collect` (wartości dla Zabbixa, Monitoring) | `logs/metrics.json` |
+| `restore-drill` (opcjonalny, wyłączony) | `SCHEDULE_RESTORE_DRILL="Sun *-*-01..07 04:30:00"` (pierwsza niedziela miesiąca) | `scripts/restore_drill.sh` | `logs/restore-drill.log`, `logs/restore-drill.json` |
+
+**Okno nocne**: 02:15 wynika z pomiaru w Backup (wyszukiwanie zwalnia w trakcie kopii); sprzątanie w niedzielę o 03:30 idzie po niej. Pory ustawia się w `.env` (albo w środowisku), a zaczynają obowiązywać po ponownym uruchomieniu `install_schedule.sh`. `backup` i `storage-cleanup` nadrabiają pominięte uruchomienie, gdy serwer był wtedy wyłączony (`Persistent=true`); metryki i test odtwarzania nie.
+
+### Instalacja timerów
+
+```
+cd /srv/baza-wiedzy
+sudo scripts/install_schedule.sh --dry-run        # renderuje i sprawdza jednostki, wypisuje, co by zainstalował
+sudo scripts/install_schedule.sh                  # instaluje i uruchamia timery (oraz regułę logrotate)
+systemctl list-timers 'baza-wiedzy-*'             # NEXT pokazuje następne uruchomienie każdego timera
+```
+
+Jednostki trafiają do `/etc/systemd/system/<projekt>-<zadanie>.service|.timer` (renderowane z `scripts/systemd/*.in` z katalogiem instalacji, plikiem env i projektem), reguła logrotate do `/etc/logrotate.d/<projekt>`. Zanim cokolwiek zostanie zapisane, pory są sprawdzane przez `systemd-analyze calendar`, a jednostki przez `systemd-analyze verify` (kod 3, nic nie jest instalowane). Ponowne uruchomienie zmienia tylko to, co się różni (`0 change(s)`, gdy nic), i tak stosuje się nową porę albo jednostki nowego wydania; `update.sh` nie rusza harmonogramu. `--uninstall` zatrzymuje i usuwa timery, jednostki i regułę logrotate (logi zostają). Kody wyjścia: 0 gotowe, 1 błąd (systemctl, plik niezapisywalny), 2 błąd użycia lub konfiguracji (także: nie root), 3 jednostki lub pory nie przechodzą sprawdzenia.
+
+Uruchomienie zadania teraz: `sudo systemctl start baza-wiedzy-backup.service` (czeka do końca; `systemctl status baza-wiedzy-backup.service` pokazuje kod wyjścia; wyjście jest w pliku logu z tabeli). `storage_cleanup.sh` przyjmuje `--dry-run` (tylko liczby); kody wyjścia 0 gotowe, 1 sprzątanie zgłosiło problem (hamulec, pliki nadal nieusuwalne; zobacz jego wyjście i Rozwiązywanie problemów), 2 błąd konfiguracji albo aplikacja nie działa, 5 blokada zajęta.
+
+### Okresowy test odtwarzania (opcjonalny)
+
+`scripts/restore_drill.sh` odtwarza najnowszą kopię do **osobnego** projektu Compose (`<projekt>-drill`) przez `restore.sh`, który sprawdza `/ready` i liczby wobec manifestu, potem usuwa ten projekt i zapisuje `logs/restore-drill.json` (`last_exit_code`, `last_success_epoch`, `duration_seconds`; monitorowane w Zabbixie). Co miesiąc, bez udziału człowieka, dowodzi, że kopie się odtwarzają. Domyślnie wyłączony ze względu na koszt i potrzebny klucz:
+
+- **Koszt**: na czas testu działa druga instalacja (20 000 dokumentów: około 3 minut, RTO zmierzone w Odtwarzanie) z własnym CPU i pamięcią; na maszynie z 8 GB uruchamiaj go tylko w nocy (domyślna pora) i nie razem z importem z OCR. Dysk: w katalogu Dockera musi być wolne dwa razy tyle, ile zajmuje kopia, plus `RESTORE_DRILL_MIN_FREE_MB` (2048), sprawdzane na początku (kod 6).
+- **Klucz**: odszyfrowanie wymaga prywatnego klucza age na serwerze. Utwórz **osobny klucz testu** (nigdy klucz administratora), dopisz jego klucz publiczny jako kolejny wiersz pliku odbiorców, a klucz prywatny trzymaj w `/etc/baza-wiedzy/restore-drill.key` (root, tryb 400; nigdy w `BACKUP_DIR`, nigdy na hoście kopii). Każdy, kto jest rootem na serwerze, może wtedy odszyfrować kopie, ale root i tak czyta dane na żywo; kopie na hoście kopii pozostają chronione.
+- **Bezpieczeństwo**: projekt testu musi nazywać się `<nazwa>-drill` i różnić się od instalacji (inaczej kod 2 przed jakąkolwiek zmianą); dostaje własne podsieci (`RESTORE_DRILL_DOCKER_SUBNET`, `_BACKEND_SUBNET`, `_PROXY_IP`), porty związane tylko z `127.0.0.1` (`RESTORE_DRILL_HTTP_PORT`, `_HTTPS_PORT`), `TLS_MODE=internal` i wyłączony LDAP; usuwane są tylko kontenery i wolumeny z etykietą projektu testu. Trzyma blokadę instalacji (w tym czasie bez kopii i aktualizacji).
+
+```
+age-keygen -o /etc/baza-wiedzy/restore-drill.key && chmod 400 /etc/baza-wiedzy/restore-drill.key   # jako root
+age-keygen -y /etc/baza-wiedzy/restore-drill.key >> /etc/baza-wiedzy/backup-recipients.txt
+scripts/backup.sh                                    # kolejne kopie są szyfrowane także dla klucza testu
+scripts/restore_drill.sh --dry-run                   # sprawdzenia i plan
+scripts/restore_drill.sh                             # oczekiwane: restored into project baza-wiedzy-drill ... drill passed in N s
+sudo scripts/install_schedule.sh --with-restore-drill
+```
+
+Kody wyjścia: 0 odtworzono i sprawdzono, 1 odtworzenie się nie udało (projekt testu jest usuwany, chyba że `--keep`; przeczytaj `logs/restore-drill.log` i traktuj to jak nieudaną kopię), 2 błąd użycia lub konfiguracji, 3 brak udanej kopii, 5 blokada zajęta, 6 za mało miejsca. `make restore-test` wykonuje ten sam test na syntetycznej instalacji w CI.
+
+### Cron zamiast systemd
+
+`scripts/systemd/cron.example` zawiera te same zadania dla `/etc/cron.d/baza-wiedzy` (root, tryb 644; dostosuj katalog). Cron nie nadrabia nocy, gdy serwer był wyłączony, i nie ma sprawdzenia `systemd-analyze`; zalecane są timery.
+
+### Rotacja logów
+
+- **Kontenery**: Docker sam rotuje log każdej usługi (`docker-compose.yml`: `json-file`, `max-size 10m`, `max-file 5`, więc najwyżej 50 MB na usługę; test sprawdza, że żadnej usłudze tego nie brakuje).
+- **Skrypty**: `logs/*.log` (`update.log`, `backup.log`, `storage-cleanup.log`, `restore-drill.log`) rotuje logrotate według reguły instalowanej przez `install_schedule.sh`: co tydzień albo powyżej 20 MB, 12 skompresowanych pokoleń, bez `copytruncate` (skrypty otwierają plik dla każdego wiersza lub uruchomienia). Sprawdzenie: `sudo logrotate -d /etc/logrotate.d/baza-wiedzy` (próba; wypisuje pliki, które by rotował).
+- Te logi zawierają tylko wersje, liczby, czasy i losowe identyfikatory; nigdy sekrety, nazwy plików, tytuły ani frazy wyszukiwania (CLAUDE.md sekcja 8; `make smoke` i `make update-test` to sprawdzają).
+
 ## Monitoring
 
 | Endpoint | Znaczenie |
@@ -404,9 +454,48 @@ Przykład poprawnej odpowiedzi (`curl -k https://<PUBLIC_HOSTNAME>/ready`):
 
 Sprawdzenie kolejki od początku do końca: `docker compose exec worker baza-wiedzy worker-ping` wysyła zadanie testowe i wypisuje `Worker answered in 0.6 s.` (kod wyjścia 0) albo `No answer from a worker within 10.0 s.` (kod wyjścia 1).
 
-Zabbix: sprawdzenie HTTP na `/ready` (oczekiwane 200) oraz trigger na czas odpowiedzi. Endpoint z metrykami i długość kolejki to opcjonalne dodatki na później.
+Zabbix: zobacz Zabbix poniżej (pozycje, progi i konfiguracja agenta).
 
 Logi to linie JSON, jeden obiekt na linię: `{"ts": "2026-11-12T11:10:39.174+00:00", "level": "INFO", "logger": "uvicorn.access", "message": "10.0.0.5:0 - \"GET /ready HTTP/1.1\" 200", "process": 8}`; błędy mają dodatkowo `exc` ze śladem stosu. `app` pisze na stdout, procesy workera na stderr. Wyjątek: proces główny Dramatiq w `worker` wypisuje swoje nieliczne linie startu i zatrzymania we własnym formacie tekstowym Dramatiq (`[2026-11-12 11:10:33,910] [PID 1] [MainThread] [dramatiq.MainProcess] [INFO] ...`). `LOG_LEVEL` ustawia poziom (domyślnie `INFO`). Compose ustawia rotację logów Dockera (`max-size 10m`, `max-file 5`). Czytaj je przez `docker compose logs -f app worker ocr-worker`; filtruj przez `jq`, na przykład `docker compose logs --no-log-prefix app | jq -R 'fromjson? | select(.level=="ERROR")'`.
+
+### Zabbix
+
+Dwa źródła, więc agent Zabbixa nie potrzebuje ani Dockera, ani roota: `/ready` jest odpytywane przez HTTPS przez proxy (tą drogą, którą idą użytkownicy), wszystko inne jest czytane z `logs/metrics.json`, zapisywanego co 5 minut przez timer `metrics` (`scripts/monitor.sh collect`, root; tylko liczby, tryb 644). Wartości, które przestają przychodzić, są osobnym alarmem (wiek metryk). Nazwy hostów, adresy i hasła poniżej to symbole zastępcze.
+
+**1. `/ready` (pozycja HTTP agent na serwerze lub proxy Zabbixa).** URL `https://<PUBLIC_HOSTNAME>/ready`, „Retrieve mode: Body”, „Required status codes: 200,503” (503 to odpowiedź z treścią, a nie błąd pozycji), z wewnętrznym CA w magazynie zaufania Zabbixa. Sam **kod HTTP** mówi „gotowe albo nie”; **treść** mówi, które sprawdzenie zawiodło. Pozycje zależne z przetwarzaniem wstępnym „JSONPath”: `$.status` oraz `$.checks.database`, `$.checks.redis`, `$.checks.schema`, `$.checks.worker`, `$.checks["ocr-worker"]`. Druga pozycja HTTP agent z „Retrieve mode: Headers” albo samym kodem (`ready.http`) zasila główny wyzwalacz.
+
+**2. Pozycje agenta** z `/etc/zabbix/zabbix_agent2.d/baza-wiedzy.conf` (agent 2; te same wiersze działają dla klasycznego agenta w `zabbix_agentd.d/`):
+
+```
+# Baza Wiedzy: values of scripts/monitor.sh (logs/metrics.json, written by the metrics timer)
+UserParameter=bazawiedzy.metric[*],/srv/baza-wiedzy/scripts/monitor.sh get "$1"
+```
+
+Użytkownik agenta musi tylko czytać `/srv/baza-wiedzy/logs/metrics.json` i uruchamiać skrypt (domyślnie oba są czytelne dla wszystkich). Test na serwerze: `sudo -u zabbix /srv/baza-wiedzy/scripts/monitor.sh get ready_ok_checks` → `5`; `zabbix_agent2 -t 'bazawiedzy.metric[backup_age_seconds]'`. `monitor.sh get` odrzuca wartości starsze niż 15 minut (pozycja przechodzi w „not supported”, więc zatrzymany timer jest widoczny); `scripts/monitor.sh keys` wypisuje każdy klucz z wartością.
+
+**3. Pozycje i wyzwalacze** (proponowane progi; dostosuj po kilku tygodniach prawdziwych wartości):
+
+| Pozycja (klucz) | Co | Wyzwalacz (ważność) |
+|---|---|---|
+| `ready.http` (HTTP agent) | kod HTTP `/ready` przez proxy | ≠ 200 trzy razy z rzędu, odstęp 1 minuta (High); brak danych 5 minut (High: proxy lub serwer nie działa) |
+| `ready.checks.*` (zależne, JSONPath) | tekst każdego z 5 sprawdzeń | dowolna wartość niezaczynająca się od `ok` (widoczna w nazwie problemu; postępuj według tabeli powyżej) |
+| `bazawiedzy.metric[ready_ok_checks]` | to samo od środka (kontener `app`) | < 5 przez 10 minut (High), gdy `ready.http` działa: droga przez proxy jest w porządku, zawodzi sprawdzenie |
+| `bazawiedzy.metric[metrics_age_seconds]` | wiek `metrics.json` | > 900 (Warning: timer metryk nie działa, `systemctl status baza-wiedzy-metrics.timer`) |
+| `bazawiedzy.metric[backup_age_seconds]` | sekundy od ostatniej udanej kopii | > 93600 = 26 h (High); -1 = jeszcze żadnej |
+| `bazawiedzy.metric[backup_last_exit_code]` | kod wyjścia ostatniego uruchomienia | ≠ 0 (High; 3 = nie udała się tylko kopia poza maszynę: Warning) |
+| `bazawiedzy.metric[restore_drill_age_seconds]` | tylko z testem odtwarzania | > 3110400 = 36 dni (Warning); `restore_drill_last_exit_code` ≠ 0 (High) |
+| `bazawiedzy.metric[disk_docker_free_percent]` | wolne miejsce tam, gdzie są wolumeny (baza, pliki, kolejka) | < 20 % (Warning), < 10 % (High) |
+| `bazawiedzy.metric[disk_backup_free_percent]` | wolne miejsce w `BACKUP_DIR` | < 15 % (Warning: następna kopia może skończyć się kodem 6) |
+| `bazawiedzy.metric[disk_logs_free_percent]` | wolne miejsce dla `logs/` | < 10 % (Warning) |
+| `bazawiedzy.metric[size_derived_bytes]` | podglądy stron w `derived/` | bez wyzwalacza; wykres (rośnie z wersjami PDF i `PREVIEW_MAX_PAGES`, usuwane razem z wersją; ADR-039) |
+| `bazawiedzy.metric[size_originals_bytes]`, `[size_database_bytes]`, `[size_logs_bytes]` | przyrost | bez wyzwalacza; wykres, do planowania pojemności |
+| `bazawiedzy.metric[queue_ocr_waiting]` | skany czekające na OCR | > 50 przez 2 h (Warning: OCR wolniejszy niż wgrywanie; normalne w trakcie importu) |
+| `bazawiedzy.metric[queue_preview_waiting]` | czekające podglądy | > 500 przez 2 h (Warning) |
+| `bazawiedzy.metric[queue_search_waiting]`, `[queue_ingestion_waiting]` | odświeżanie indeksu, parsowanie | > 100 przez 30 minut (Warning: `worker` zawieszony lub zatrzymany) |
+| `bazawiedzy.metric[queue_<q>_dead]` (każda kolejka) | komunikaty, z których Dramatiq zrezygnował | > 0 (Warning: `docker compose logs worker ocr-worker`; wersje pokazują błąd w interfejsie) |
+| `bazawiedzy.metric[queue_<q>_unfinished]`, `[queue_<q>_retrying]` | czekające + w toku; opóźnione ponowienia | bez wyzwalacza; wykres |
+
+Wyszukiwania, frazy, nazwy plików i nazwy użytkowników nigdy nie są częścią tych wartości (CLAUDE.md sekcja 8).
 
 ## Przetwarzanie dokumentów (przewodnik operatora)
 
@@ -519,6 +608,12 @@ Lokalny stos: raz `cp .env.example .env` i ustaw `SECRET_KEY` na wygenerowaną w
 | `restore.sh` kod 10 | Kopia pochodzi z innego wydania (schemat albo obraz db) | Ustaw `APP_VERSION` celu na `app_version` z `manifest.json`, odtwórz, potem zaktualizuj (Odtwarzanie) |
 | `update.sh` lub `rollback.sh` kończy się kodem wyjścia | Sprawdzenie nie przeszło albo krok się nie zakończył (wyjście mówi który i co zrobić) | Tabela kodów wyjścia w Aktualizacja; przebieg jest w `logs/update.log`. Ponowne uruchomienie `update.sh` dla tej samej wersji jest bezpieczne |
 | Po aktualizacji `/ready` mówi `no heartbeat for queue preview` | Nadal działa worker starego wydania (uruchomiony ręcznie ze starym plikiem Compose) | `docker compose up -d` z plikami wydania; `update.sh` odtwarza workery razem z `app` |
+| Timer się nie uruchomił (rano brak nowej kopii) | Timer niezainstalowany lub niewłączony; serwer był wyłączony (`backup` nadrabia przy starcie) | `systemctl list-timers 'baza-wiedzy-*'` (LAST, NEXT), `systemctl status baza-wiedzy-backup.service` (kod wyjścia), `logs/backup.log`; ponownie `sudo scripts/install_schedule.sh` |
+| `install_schedule.sh` kod 3 | Pora `SCHEDULE_*` nie jest poprawną składnią OnCalendar albo jednostka nie przechodzi sprawdzenia | Komunikat ją wskazuje; `systemd-analyze calendar '<wyrażenie>'` pokazuje, jak systemd czyta porę |
+| Zabbix: pozycje `bazawiedzy.metric[…]` są „not supported” | `metrics.json` starszy niż 15 minut (timer metryk nie działa) albo go brak | `systemctl status baza-wiedzy-metrics.service`; uruchom ręcznie `sudo scripts/monitor.sh collect` (kod 1 wskazuje wartość, której nie odczytał, np. `could not read queue_ocr_waiting`, gdy Redis nie działa) |
+| `restore_drill.sh` kod 1 | Najnowsza kopia nie odtworzyła się w projekcie testu | Traktuj to jak uszkodzoną kopię: przeczytaj `logs/restore-drill.log` (komunikaty `restore.sh`), `scripts/backup.sh verify` tej kopii kluczem administratora, wykonaj nową kopię; samej instalacji to nie dotyczy |
+| `restore_drill.sh` kod 6 | Za mało miejsca w katalogu Dockera na drugą instalację | Zwolnij miejsce; `logs/restore-drill.json` zachowuje ostatni sukces dla Zabbixa |
+| `storage_cleanup.sh` kod 1 | `storage-cleanup` zgłosił hamulec (za dużo osieroconych plików) albo pliki, których nie da się usunąć | Zobacz jego wyjście w `logs/storage-cleanup.log` i wiersze o `storage-cleanup` powyżej |
 | `restore.sh` zatrzymuje się na `storage-cleanup --dry-run` z `Versions without their original file: N` | Archiwum plików nie zostało odtworzone w całości (pełny dysk, uszkodzone archiwum) | Zwolnij miejsce albo weź inną kopię, potem uruchom ponownie z `--force-overwrite` |
 | `backup.sh` kod 5 | Nadal działa inna kopia albo odtwarzanie, aktualizacja lub wycofanie projektu (albo wisi) | `ps aux \| grep -E 'backup\|restore\|update\|rollback'`; przerwane uruchomienie samo zwalnia blokadę (plik `/run/lock/baza-wiedzy-ops-<projekt>.lock` może zostać; to nie on jest blokadą) |
 | Dokument jest „gotowe”, ale nie jest znajdowany | Niezaindeksowany (zdarzenie nie zostało dostarczone) albo użytkownik nie może go widzieć (cudzy szkic, zarchiwizowany, przetwarzanie zakończone błędem) | `docker compose exec app baza-wiedzy search-check`; potem `reindex-search --missing`; niedostarczone zdarzenia: `docker compose exec app baza-wiedzy events redeliver`, `docker compose logs worker \| grep outbox` |

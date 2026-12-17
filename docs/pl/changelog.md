@@ -17,6 +17,11 @@ Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowan
 - `make update-test` (także w CI): poprzednie wydanie wypełnione przez własny kod, zaktualizowane, wycofane i ponownie zaktualizowane, z porównaniem danych, wyszukiwań, wersji i podglądów; `make perf-update N=20000` (ręcznie).
 - CLI: `baza-wiedzy rollback-check`, `baza-wiedzy search-probe`; `backup.sh status --latest`.
 - `update.sh` odmawia (kod 18) działania z plików, które nie są dokładnie wydaniem docelowym: checkout git nie na tagu `vX.Y.Z` albo z lokalnymi zmianami (poza `.env` i `logs/`), albo pliki wydania offline różne od ich `RELEASE.sha256`. Paczka offline zawiera teraz także pliki wydania (`baza-wiedzy-release-X.Y.Z.tar.gz`; `offline_bundle.sh --files-only`).
+- **Harmonogram** (Faza 6 etap E, ADR-044): `sudo scripts/install_schedule.sh` instaluje timery systemd dla nocnej kopii (02:15), cotygodniowego sprzątania magazynu (`scripts/storage_cleanup.sh`, pod blokadą operacji) i metryk co 5 minut, opcjonalnie comiesięcznego testu odtwarzania; `--dry-run`, `--uninstall`, jednostki sprawdzane przez `systemd-analyze`; pory w `.env` (`SCHEDULE_*`); `scripts/systemd/cron.example` jako alternatywa z cronem.
+- **Rotacja logów**: reguła logrotate dla `logs/*.log` (instalowana z harmonogramem); limity logów Dockera każdej usługi są teraz testowane.
+- **Monitoring w Zabbixie**: `scripts/monitor.sh collect` zapisuje `logs/metrics.json` (gotowość, długości kolejek `ingestion`, `ocr`, `preview`, `search`, wolne miejsce, rozmiary, wiek kopii i testu odtwarzania; tylko liczby), `monitor.sh get <klucz>` dla `UserParameter`; udokumentowane pozycje, progi i sprawdzenie HTTP `/ready`.
+- **Okresowy test odtwarzania** (opcjonalny): `scripts/restore_drill.sh` odtwarza najnowszą kopię do osobnego projektu `<projekt>-drill`, sprawdza ją i usuwa (ochrona nazwy, tylko lokalne porty, własne podsieci, osobny klucz testu); wykonuje go też `make restore-test`.
+- **Runbook pierwszej instalacji** (`installation.md`, EN/PL): od pustej VM do monitorowanej instalacji, każdy krok oznaczony człowiek albo skrypt, z listą kontrolną.
 
 ### Zmieniono
 - Dokumentacja kopii: okno nocne jako zmierzone zalecenie (p95 wyszukiwania 479 ms bez kopii i 579 ms w jej trakcie na 20 000 syntetycznych dokumentów, cztery osoby szukające jednocześnie).

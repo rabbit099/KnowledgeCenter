@@ -98,14 +98,13 @@ On a server with more memory, raise `OCR_MEMORY_LIMIT` first (large scans), then
 
 ## First installation
 
-1. Copy `docker-compose.yml`, `.env.example` and `scripts/` to `/srv/baza-wiedzy/`; rename `.env.example` to `.env` and fill it in; `chmod 600 .env`.
-2. Log in to the registry. GHCR packages are **private by default**, so the server needs a token: create a GitHub personal access token (classic) with only the `read:packages` scope, ideally for a dedicated account with read access to the repository, then on the server: `echo "<token>" | docker login ghcr.io -u <github-user> --password-stdin` (expected: `Login Succeeded`; the credentials are stored in `~/.docker/config.json` of the user running Docker, protect that file). Without it `docker compose pull` fails with `denied` or `unauthorized`. Renew the token before it expires; the same applies to the machine that builds the offline bundle.
-3. Set `APP_VERSION` and `IMAGE_PREFIX`, then start: `docker compose pull && docker compose up -d`. All four project images (`app`, `worker`, `db`, `proxy`) come from GHCR; nothing is built on the server.
-4. Run migrations: `docker compose run --rm app baza-wiedzy migrate`. The worker started in step 3 waits for this: until the schema is at all migration heads it logs `worker startup: waiting for database migrations (schema: not migrated); run baza-wiedzy migrate` (once a minute) and runs its startup work (recovery, outbox) only afterwards. The same applies in development to `make up` followed by `make migrate`.
-5. Create the first admin: `docker compose exec app baza-wiedzy create-admin bw-admin` (asks for the password twice; 14-256 characters), then log in at `https://<PUBLIC_HOSTNAME>/login`.
-6. Check `https://<PUBLIC_HOSTNAME>/ready` returns OK.
-7. Log in as the admin, configure AD group mapping, test an AD login.
-8. Schedule backups (see below).
+The complete runbook, from an empty VM to a monitored installation with backups and a tested restore, is [installation.md](installation.md) (each step marked human or script). In short:
+
+1. Ubuntu 24.04, Docker Engine 29+ (containerd image store), `git`, `age`, `logrotate`.
+2. `git clone --branch vX.Y.Z` of the repository into `/srv/baza-wiedzy` (offline: the release files of the bundle).
+3. `docker login ghcr.io` with a token that has only `read:packages` (GHCR packages are private by default; without it `docker compose pull` fails with `denied` or `unauthorized`), or `docker load` of the offline bundle.
+4. `.env` from `.env.example` (`chmod 600`), new secrets; TLS files; `docker compose pull && docker compose up -d`; `docker compose run --rm app baza-wiedzy migrate` (the worker waits for it and logs `worker startup: waiting for database migrations (schema: not migrated); run baza-wiedzy migrate` once a minute until then; the same applies in development to `make up` followed by `make migrate`); `/ready` 5 × `ok`.
+5. `docker compose exec app baza-wiedzy create-admin bw-admin` (break-glass account), AD (auth-and-permissions.md), first backup and restore test, `sudo scripts/install_schedule.sh`, Zabbix.
 
 ## Releases
 
@@ -305,11 +304,7 @@ Use a dedicated SSH key that can write only to that directory on the backup host
 
 **Load**: `pg_dump` and `tar` run with niceness `BACKUP_NICE` and I/O class "idle", `pg_dump` with one process; on the synthetic data of `make smoke` a backup takes 2–3 seconds.
 
-**Night window (recommended).** The backup does not block searching, but it slows it down while it runs. Measured with `make perf-backup N=20000` (2026-12-16; synthetic corpus, 25,532 versions, 5.7 GB of files; development machine with an NVMe disk; four people searching at the same time, 800 searches without and 1,105 during the backup): the backup took 125 s; search p50 211 ms → 235 ms and **p95 479 ms → 579 ms** during the backup, above the target of 500 ms (CLAUDE.md section 10). Schedule the backup outside working hours (the example below: 02:15). A backup by hand during the day (e.g. before an update) is fine: searches get about 100 ms slower for the two minutes it takes. Repeat the measurement on the production server before going live: `make perf-backup N=20000` starts its own synthetic projects beside the installation and never touches its data (needs about 3 × 6 GB free and a quiet hour); the time grows with the volume of files. Stage E adds a systemd timer; until then cron:
-
-```
-15 2 * * * cd /srv/baza-wiedzy && scripts/backup.sh >> /srv/baza-wiedzy/logs/backup.log 2>&1
-```
+**Night window (recommended).** The backup does not block searching, but it slows it down while it runs. Measured with `make perf-backup N=20000` (2026-12-16; synthetic corpus, 25,532 versions, 5.7 GB of files; development machine with an NVMe disk; four people searching at the same time, 800 searches without and 1,105 during the backup): the backup took 125 s; search p50 211 ms → 235 ms and **p95 479 ms → 579 ms** during the backup, above the target of 500 ms (CLAUDE.md section 10). Schedule the backup outside working hours (the example below: 02:15). A backup by hand during the day (e.g. before an update) is fine: searches get about 100 ms slower for the two minutes it takes. Repeat the measurement on the production server before going live: `make perf-backup N=20000` starts its own synthetic projects beside the installation and never touches its data (needs about 3 × 6 GB free and a quiet hour); the time grows with the volume of files. The timer of the schedule (Schedule and log rotation) runs it at that time; cron is the alternative.
 
 ### Checking a backup and monitoring
 
@@ -329,7 +324,7 @@ Use a dedicated SSH key that can write only to that directory on the backup host
 }
 ```
 
-For Zabbix (items in stage E): `scripts/backup.sh status --age-seconds` (alarm above 93600 s = 26 hours), `last_exit_code` ≠ 0 and `remote` ≠ `ok`. Once a month verify the newest backup with a private key on the administrator's computer (`verify … --identity`); `make restore-test` (CI on every tag) restores a synthetic installation automatically (Restore).
+For Zabbix (Monitoring, Zabbix): `backup_age_seconds` of `scripts/monitor.sh` (the same as `scripts/backup.sh status --age-seconds`; alarm above 93600 s = 26 hours) and `backup_last_exit_code` ≠ 0 (3: `remote` ≠ `ok`). Once a month verify the newest backup with a private key on the administrator's computer (`verify … --identity`); `make restore-test` (CI on every tag) restores a synthetic installation automatically (Restore).
 
 **Deleted documents in backups** (ADR-038): a permanent deletion removes the data from the database and the `storage` volume at once, but every backup taken before it still contains the document until that backup is rotated away (with the default retention up to 6 months, at the remote copy as long as its own retention). For a GDPR/RODO erasure request tell the requester (or the IOD) this period; deleting single documents from a backup is not supported. After a restore of an older backup, delete such documents again (the audit log lists `document.delete` and `document.version_delete` with their IDs). Audit entries are kept; their retention is open question 2 in decisions.md.
 
@@ -379,6 +374,61 @@ Expected end of the output: `restored into project <P>: N documents, N versions,
 
 `make perf-backup N=20000` (manual) measures backup time and size, search times during a backup and the restore time (RTO) on the synthetic corpus of `make perf` with a file of random bytes per version; results in `perf-results/` (not committed).
 
+## Schedule and log rotation
+
+Phase 6 stage E. Regular work runs from **systemd timers** installed by `scripts/install_schedule.sh` (cron as an alternative, below). Every job uses the operations lock, so a backup, the cleanup, an update and a restore of the same installation never overlap; a job that finds the lock held stops with exit code 5 and runs again at its next time.
+
+| Timer (`<project>-…`) | Default time (`.env` setting, systemd `OnCalendar`) | Runs | Output |
+|---|---|---|---|
+| `backup` | `SCHEDULE_BACKUP="*-*-* 02:15:00"` | `scripts/backup.sh` | `logs/backup.log`, `BACKUP_DIR/status.json` |
+| `storage-cleanup` | `SCHEDULE_STORAGE_CLEANUP="Sun *-*-* 03:30:00"` | `scripts/storage_cleanup.sh` (`baza-wiedzy storage-cleanup` in `app`) | `logs/storage-cleanup.log` |
+| `metrics` | `SCHEDULE_METRICS="*:0/5"` | `scripts/monitor.sh collect` (values for Zabbix, Monitoring) | `logs/metrics.json` |
+| `restore-drill` (optional, off) | `SCHEDULE_RESTORE_DRILL="Sun *-*-01..07 04:30:00"` (first Sunday of the month) | `scripts/restore_drill.sh` | `logs/restore-drill.log`, `logs/restore-drill.json` |
+
+**Night window**: 02:15 follows the measurement in Backup (searching is slower while a backup runs); the cleanup at 03:30 on Sunday comes after it. Times are set in `.env` (or the environment) and take effect when `install_schedule.sh` runs again. `backup` and `storage-cleanup` catch up after the server was off at that time (`Persistent=true`); the metrics and the restore test do not.
+
+### Installing the timers
+
+```
+cd /srv/baza-wiedzy
+sudo scripts/install_schedule.sh --dry-run        # renders and verifies the units, lists what it would install
+sudo scripts/install_schedule.sh                  # installs and starts the timers (and the logrotate rule)
+systemctl list-timers 'baza-wiedzy-*'             # NEXT shows the next run of each timer
+```
+
+The units go to `/etc/systemd/system/<project>-<job>.service|.timer` (rendered from `scripts/systemd/*.in` with the installation directory, env file and project), the logrotate rule to `/etc/logrotate.d/<project>`. Before anything is written, the times are checked with `systemd-analyze calendar` and the units with `systemd-analyze verify` (exit code 3, nothing installed). Running it again changes only what differs (`0 change(s)` when nothing does) and is how a new time or a new release's units are applied; `update.sh` does not touch the schedule. `--uninstall` stops and removes the timers, the units and the logrotate rule (logs are kept). Exit codes: 0 done, 1 failure (systemctl, a file not writable), 2 usage or configuration error (also: not root), 3 the units or times do not verify.
+
+Run a job now: `sudo systemctl start baza-wiedzy-backup.service` (waits until it ends; `systemctl status baza-wiedzy-backup.service` shows the exit code; the output is in the log file of the table). `storage_cleanup.sh` takes `--dry-run` (counts only); exit codes 0 done, 1 the cleanup reported a problem (brake, files still failing; see its output and Troubleshooting), 2 configuration error or the app does not run, 5 lock held.
+
+### Periodic restore test (optional)
+
+`scripts/restore_drill.sh` restores the newest backup into a **separate** Compose project (`<project>-drill`) with `restore.sh`, which checks `/ready` and the counts against the manifest, then removes that project again and writes `logs/restore-drill.json` (`last_exit_code`, `last_success_epoch`, `duration_seconds`; monitored in Zabbix). It proves monthly, without a person, that the backups restore. Off by default because of its cost and the key it needs:
+
+- **Cost**: a second installation runs for the duration (20,000 documents: about 3 minutes, the RTO measured in Restore) with its CPU and memory; on an 8 GB machine run it at night only (the default time) and not together with an OCR import. Disk: twice the size of the backup plus `RESTORE_DRILL_MIN_FREE_MB` (2048) must be free in Docker's directory, checked first (exit code 6).
+- **Key**: decrypting needs an age private key on the server. Create a **separate drill key** (never the administrator's key), add its public key as a further line to the recipients file, and keep the private key in `/etc/baza-wiedzy/restore-drill.key` (root, mode 400; never in `BACKUP_DIR`, never on the backup host). Anyone who is root on the server can then decrypt the backups, but root already reads the live data; the backups on the backup host stay protected.
+- **Safety**: the drill project must be named `<name>-drill` and differ from the installation (otherwise exit code 2 before any change); it gets its own subnets (`RESTORE_DRILL_DOCKER_SUBNET`, `_BACKEND_SUBNET`, `_PROXY_IP`), ports bound to `127.0.0.1` only (`RESTORE_DRILL_HTTP_PORT`, `_HTTPS_PORT`), `TLS_MODE=internal` and LDAP off; only containers and volumes labelled with the drill project are removed. It holds the installation's lock (no backup or update meanwhile).
+
+```
+age-keygen -o /etc/baza-wiedzy/restore-drill.key && chmod 400 /etc/baza-wiedzy/restore-drill.key   # as root
+age-keygen -y /etc/baza-wiedzy/restore-drill.key >> /etc/baza-wiedzy/backup-recipients.txt
+scripts/backup.sh                                    # the next backups are encrypted for the drill key too
+scripts/restore_drill.sh --dry-run                   # checks and plan
+scripts/restore_drill.sh                             # expect: restored into project baza-wiedzy-drill ... drill passed in N s
+sudo scripts/install_schedule.sh --with-restore-drill
+```
+
+Exit codes: 0 restored and checked, 1 the restore failed (the drill project is removed unless `--keep`; read `logs/restore-drill.log` and treat it like a failed backup), 2 usage or configuration error, 3 no successful backup, 5 lock held, 6 not enough disk space. `make restore-test` runs the same drill on a synthetic installation in CI.
+
+### Cron instead of systemd
+
+`scripts/systemd/cron.example` has the same jobs for `/etc/cron.d/baza-wiedzy` (root, mode 644; adjust the directory). Cron has no catch-up after a powered-off night and no `systemd-analyze` check; the timers are recommended.
+
+### Log rotation
+
+- **Containers**: Docker rotates every service's log itself (`docker-compose.yml`: `json-file`, `max-size 10m`, `max-file 5`, so at most 50 MB per service; a test checks that no service lacks it).
+- **Scripts**: `logs/*.log` (`update.log`, `backup.log`, `storage-cleanup.log`, `restore-drill.log`) are rotated by logrotate with the rule installed by `install_schedule.sh`: weekly or above 20 MB, 12 compressed generations, no `copytruncate` (the scripts open the file for every line or run). Check: `sudo logrotate -d /etc/logrotate.d/baza-wiedzy` (dry run; it lists the files it would rotate).
+- These logs hold versions, counts, durations and random IDs only; never secrets, file names, titles or search phrases (CLAUDE.md section 8; `make smoke` and `make update-test` check it).
+
 ## Monitoring
 
 | Endpoint | Meaning |
@@ -404,9 +454,48 @@ Example of a healthy answer (`curl -k https://<PUBLIC_HOSTNAME>/ready`):
 
 Check the queue end to end: `docker compose exec worker baza-wiedzy worker-ping` sends a test job and prints `Worker answered in 0.6 s.` (exit code 0), or `No answer from a worker within 10.0 s.` (exit code 1).
 
-Zabbix: an HTTP check on `/ready` (expect 200) plus a trigger on the response time. Metrics endpoint and queue length are optional later additions.
+Zabbix: see Zabbix below (items, thresholds and the agent configuration).
 
 Logs are JSON lines, one object per line: `{"ts": "2026-11-12T11:10:39.174+00:00", "level": "INFO", "logger": "uvicorn.access", "message": "10.0.0.5:0 - \"GET /ready HTTP/1.1\" 200", "process": 8}`; errors add `exc` with the traceback. `app` writes to stdout, worker processes to stderr. Exception: the Dramatiq main process of `worker` prints its few start and stop lines in Dramatiq's own text format (`[2026-11-12 11:10:33,910] [PID 1] [MainThread] [dramatiq.MainProcess] [INFO] ...`). `LOG_LEVEL` sets the level (default `INFO`). Compose sets Docker log rotation (`max-size 10m`, `max-file 5`). Read them with `docker compose logs -f app worker ocr-worker`; filter with `jq`, for example `docker compose logs --no-log-prefix app | jq -R 'fromjson? | select(.level=="ERROR")'`.
+
+### Zabbix
+
+Two sources, so the Zabbix agent needs neither Docker nor root: `/ready` is asked over HTTPS through the proxy (the path users take), everything else is read from `logs/metrics.json`, written every 5 minutes by the `metrics` timer (`scripts/monitor.sh collect`, root; numbers only, mode 644). Values that no longer arrive are an alarm of their own (metrics age). Host names, addresses and passwords below are placeholders.
+
+**1. `/ready` (HTTP agent item on the Zabbix server or proxy).** URL `https://<PUBLIC_HOSTNAME>/ready`, "Retrieve mode: Body", "Required status codes: 200,503" (503 is an answer with content, not a failure of the item), with the internal CA in the Zabbix trust store. The **HTTP status** alone says "ready or not"; the **body** says which check failed. Dependent items with preprocessing "JSONPath": `$.status` and `$.checks.database`, `$.checks.redis`, `$.checks.schema`, `$.checks.worker`, `$.checks["ocr-worker"]`. A second HTTP agent item with "Retrieve mode: Headers" or the status code only (`ready.http`) feeds the main trigger.
+
+**2. Agent items** from `/etc/zabbix/zabbix_agent2.d/baza-wiedzy.conf` (agent 2; the same lines work for the classic agent in `zabbix_agentd.d/`):
+
+```
+# Baza Wiedzy: values of scripts/monitor.sh (logs/metrics.json, written by the metrics timer)
+UserParameter=bazawiedzy.metric[*],/srv/baza-wiedzy/scripts/monitor.sh get "$1"
+```
+
+The agent user only needs to read `/srv/baza-wiedzy/logs/metrics.json` and run the script (both are world-readable by default). Test on the server: `sudo -u zabbix /srv/baza-wiedzy/scripts/monitor.sh get ready_ok_checks` → `5`; `zabbix_agent2 -t 'bazawiedzy.metric[backup_age_seconds]'`. `monitor.sh get` refuses values older than 15 minutes (the item turns "not supported", so a stopped timer is seen); `scripts/monitor.sh keys` lists every key with its value.
+
+**3. Items and triggers** (suggested thresholds; adjust after a few weeks of real values):
+
+| Item (key) | What | Trigger (severity) |
+|---|---|---|
+| `ready.http` (HTTP agent) | HTTP status of `/ready` through the proxy | ≠ 200 for 3 checks in a row, 1-minute interval (High); no data 5 minutes (High: proxy or server down) |
+| `ready.checks.*` (dependent, JSONPath) | text of each of the 5 checks | any value not starting with `ok` (shown in the problem name; follow the table above) |
+| `bazawiedzy.metric[ready_ok_checks]` | the same from inside (`app` container) | < 5 for 10 minutes (High) while `ready.http` works: the proxy path is fine, a check fails |
+| `bazawiedzy.metric[metrics_age_seconds]` | age of `metrics.json` | > 900 (Warning: the metrics timer does not run, `systemctl status baza-wiedzy-metrics.timer`) |
+| `bazawiedzy.metric[backup_age_seconds]` | seconds since the last successful backup | > 93600 = 26 h (High); -1 = none yet |
+| `bazawiedzy.metric[backup_last_exit_code]` | exit code of the last run | ≠ 0 (High; 3 = only the copy off the machine failed: Warning) |
+| `bazawiedzy.metric[restore_drill_age_seconds]` | only with the restore test | > 3110400 = 36 days (Warning); `restore_drill_last_exit_code` ≠ 0 (High) |
+| `bazawiedzy.metric[disk_docker_free_percent]` | free space where the volumes live (database, files, queue) | < 20 % (Warning), < 10 % (High) |
+| `bazawiedzy.metric[disk_backup_free_percent]` | free space in `BACKUP_DIR` | < 15 % (Warning: the next backup may stop with exit code 6) |
+| `bazawiedzy.metric[disk_logs_free_percent]` | free space for `logs/` | < 10 % (Warning) |
+| `bazawiedzy.metric[size_derived_bytes]` | page previews in `derived/` | no trigger; graph (grows with PDF versions and `PREVIEW_MAX_PAGES`, removed with their version; ADR-039) |
+| `bazawiedzy.metric[size_originals_bytes]`, `[size_database_bytes]`, `[size_logs_bytes]` | growth | no trigger; graph, for capacity planning |
+| `bazawiedzy.metric[queue_ocr_waiting]` | scans waiting for OCR | > 50 for 2 h (Warning: OCR slower than uploads; normal during an import) |
+| `bazawiedzy.metric[queue_preview_waiting]` | previews waiting | > 500 for 2 h (Warning) |
+| `bazawiedzy.metric[queue_search_waiting]`, `[queue_ingestion_waiting]` | index refresh, parsing | > 100 for 30 minutes (Warning: `worker` stuck or stopped) |
+| `bazawiedzy.metric[queue_<q>_dead]` (each queue) | messages Dramatiq gave up on | > 0 (Warning: `docker compose logs worker ocr-worker`; the versions show the error in the UI) |
+| `bazawiedzy.metric[queue_<q>_unfinished]`, `[queue_<q>_retrying]` | waiting + in progress; delayed retries | no trigger; graph |
+
+Searches, phrases, file names and user names are never part of these values (CLAUDE.md section 8).
 
 ## Document processing (operator guide)
 
@@ -519,6 +608,12 @@ Local stack: `cp .env.example .env` once and set `SECRET_KEY` to a generated val
 | `restore.sh` exit code 10 | The backup is from another release (schema or db image) | Set `APP_VERSION` of the target to `app_version` from `manifest.json`, restore, then update (Restore) |
 | `update.sh` or `rollback.sh` stops with an exit code | A check failed or a step did not finish (the output says which and what to do) | The exit code table in Updating; the run is logged in `logs/update.log`. Running `update.sh` again for the same version is safe |
 | After an update, `/ready` says `no heartbeat for queue preview` | A worker of the old release still runs (started by hand with an old Compose file) | `docker compose up -d` with the release's files; `update.sh` recreates the workers together with `app` |
+| A timer did not run (no new backup in the morning) | Timer not installed or not enabled; the server was off (`backup` catches up at boot) | `systemctl list-timers 'baza-wiedzy-*'` (LAST, NEXT), `systemctl status baza-wiedzy-backup.service` (exit code), `logs/backup.log`; `sudo scripts/install_schedule.sh` again |
+| `install_schedule.sh` exit code 3 | A `SCHEDULE_*` time is not valid OnCalendar syntax, or a unit does not verify | The message names it; `systemd-analyze calendar '<expression>'` shows how systemd reads a time |
+| Zabbix: the `bazawiedzy.metric[…]` items are "not supported" | `metrics.json` older than 15 minutes (the metrics timer does not run) or missing | `systemctl status baza-wiedzy-metrics.service`; run `sudo scripts/monitor.sh collect` by hand (exit 1 names the value it could not read, e.g. `could not read queue_ocr_waiting` while Redis is down) |
+| `restore_drill.sh` exit code 1 | The newest backup did not restore in the drill project | Treat it as a broken backup: read `logs/restore-drill.log` (the `restore.sh` messages), `scripts/backup.sh verify` the backup with the administrator key, make a new backup; the installation itself is not affected |
+| `restore_drill.sh` exit code 6 | Not enough space in Docker's directory for a second installation | Free space; `logs/restore-drill.json` keeps the last success for Zabbix |
+| `storage_cleanup.sh` exit code 1 | `storage-cleanup` reported the brake (too many orphans) or files that cannot be removed | See its output in `logs/storage-cleanup.log` and the rows on `storage-cleanup` above |
 | `restore.sh` stops at `storage-cleanup --dry-run` with `Versions without their original file: N` | The file archive was not restored completely (disk full, damaged archive) | Free space or take another backup, then run again with `--force-overwrite` |
 | `backup.sh` exit code 5 | Another backup, or a restore, update or rollback of the project is still running (or hangs) | `ps aux \| grep -E 'backup\|restore\|update\|rollback'`; a crashed run releases the lock by itself (the lock file `/run/lock/baza-wiedzy-ops-<project>.lock` may stay; it is not the lock) |
 | A document is "gotowe" but not found | Not indexed (an event was not delivered), or the user may not see it (draft of someone else, archived, processing failed) | `docker compose exec app baza-wiedzy search-check`; then `reindex-search --missing`; undelivered events: `docker compose exec app baza-wiedzy events redeliver`, `docker compose logs worker \| grep outbox` |

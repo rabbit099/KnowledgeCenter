@@ -17,6 +17,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 - `make update-test` (also in CI): the previous release, seeded by its own code, updated, rolled back and updated again with data, searches, versions and previews compared; `make perf-update N=20000` (manual).
 - CLI: `baza-wiedzy rollback-check`, `baza-wiedzy search-probe`; `backup.sh status --latest`.
 - `update.sh` refuses (exit 18) to run from files that are not exactly the target release: a git checkout not at tag `vX.Y.Z` or with local changes (other than `.env` and `logs/`), or offline release files that differ from their `RELEASE.sha256`. The offline bundle now also contains the release files (`baza-wiedzy-release-X.Y.Z.tar.gz`; `offline_bundle.sh --files-only`).
+- **Schedule** (Phase 6 stage E, ADR-044): `sudo scripts/install_schedule.sh` installs systemd timers for the nightly backup (02:15), the weekly storage cleanup (`scripts/storage_cleanup.sh`, under the operations lock) and metrics every 5 minutes, optionally a monthly restore test; `--dry-run`, `--uninstall`, units verified with `systemd-analyze`; times in `.env` (`SCHEDULE_*`); `scripts/systemd/cron.example` as the cron alternative.
+- **Log rotation**: logrotate rule for `logs/*.log` (installed with the schedule); Docker log limits of every service are now tested.
+- **Monitoring with Zabbix**: `scripts/monitor.sh collect` writes `logs/metrics.json` (readiness, queue lengths of `ingestion`, `ocr`, `preview`, `search`, disk space, sizes, backup and restore-test age; numbers only), `monitor.sh get <key>` for a `UserParameter`; items, thresholds and the `/ready` HTTP check documented.
+- **Periodic restore test** (optional): `scripts/restore_drill.sh` restores the newest backup into a separate `<project>-drill` project, checks it and removes it again (name guard, local ports only, own subnets, separate drill key); also run by `make restore-test`.
+- **First installation runbook** (`installation.md`, EN/PL): from an empty VM to a monitored installation, each step marked human or script, with a checklist.
 
 ### Changed
 - Backup documentation: the night window is a measured recommendation (search p95 479 ms without and 579 ms during a backup on 20,000 synthetic documents, four people searching).

@@ -82,7 +82,7 @@ baza-wiedzy/
 │       ├── ingestion/     # module.py, extractors/, pipeline.py, sandbox.py, outbox.py, language.py, tasks.py (queues ingestion, ocr, preview), ocr.py, preview.py + preview_child.py (page previews of PDFs, ADR-039), services/api.py
 │       └── search/        # module.py, models.py, backend.py (SearchBackend), postgres.py (queries, ranking), identifiers.py, indexer.py, tasks.py (search.refresh_document), snippets.py, routes, services/api.py
 ├── tests/             # unit/, integration/, search_golden/, ops/ (scripts/backup.sh without a stack, fake_tar/ for the smoke test, restore_check.py for make restore-test and make update-test), fixtures/ (synthetic generators: samples.py, ole2.py, msg.py; search_corpus.py: golden corpus + make probki)
-├── scripts/           # check_docs.py, check_release.py, smoke_test.sh, offline_bundle.sh, make_samples.py, backup.sh (ADR-041), restore.sh + restore_test.sh (ADR-042), perf_backup.sh, update.sh + rollback.sh + update_test.sh (ADR-043), lib/ops.sh (shared lock)
+├── scripts/           # check_docs.py, check_release.py, smoke_test.sh, offline_bundle.sh, make_samples.py, backup.sh (ADR-041), restore.sh + restore_test.sh (ADR-042), perf_backup.sh, update.sh + rollback.sh + update_test.sh (ADR-043), lib/ops.sh (shared lock), install_schedule.sh + systemd/ (timers, logrotate, cron example), storage_cleanup.sh, monitor.sh, restore_drill.sh (ADR-044)
 ├── docs/
 │   ├── en/
 │   └── pl/
@@ -198,7 +198,7 @@ Code works and is typed; tests pass; `make lint` and `make docs-check` pass; doc
 1. Decided 2026-11-12: a Publisher publishes only their own documents; `documents.publish_any` is not part of the Publisher role.
 2. Retention policy for archived documents and audit log (GDPR/RODO). Proposal: audit log 24 months, to be confirmed with the legal department / IOD.
 3. TLS: working assumption internal CA (`TLS_MODE=files`), Let's Encrypt (`acme`) as a variant; to be confirmed with the domain administrator.
-4. Backup destination and monitoring integration: `scripts/backup.sh` copies off the machine through the `BACKUP_REMOTE_CMD` hook (rsync over SSH recommended) and writes `status.json` for monitoring (ADR-041); the destination host is chosen by the operator, Zabbix items come in Phase 6 stage E.
+4. Backup destination and monitoring integration: `scripts/backup.sh` copies off the machine through the `BACKUP_REMOTE_CMD` hook (rsync over SSH recommended) and writes `status.json` for monitoring (ADR-041); the destination host is chosen by the operator; Zabbix items, thresholds and `scripts/monitor.sh` in ADR-044.
 5. Decided 2026-11-12: Readers do not see archived documents.
 6. Is a virus scan (ClamAV) required by company policy? Default: optional `antivirus` profile, off.
 7. Decided 2026-12-07: about 40 users and about 100 documents at start, plus an import of older documents of unknown size; design target unchanged (20,000 documents, 100 users).
