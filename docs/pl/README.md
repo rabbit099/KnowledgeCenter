@@ -86,6 +86,8 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 - [x] `update.sh` odtwarza `worker` (i `ocr-worker`) razem z `app`, żeby `/ready` nie zgłaszało `no heartbeat for queue preview` (ani `search`) po aktualizacji z nową komendą workera (0.6.0)
 - [ ] Import starszych dokumentów: z `PREVIEW_AUTO=false`, potem uzupełnienie podglądów przez `baza-wiedzy previews --missing` (ADR-039)
 - [ ] Kompletny poradnik dla operatora
+- [ ] Backlog: strona serwisowa z Caddy na czas restartu przy aktualizacji (około 9 s; ADR-043)
+- [ ] Przy wydaniu 0.8.0 (pierwsza prawdziwa migracja po v0.6.0): `make update-test` obejmuje aktualizację 0.7.x → 0.8.0 z tą migracją (ADR-043)
 
 ### Faza 7 — Utwardzenie i odbiór
 - [ ] Przegląd bezpieczeństwa względem sekcji 8 pliku `CLAUDE.md`

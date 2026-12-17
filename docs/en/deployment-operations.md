@@ -16,7 +16,7 @@ Everything an operator needs: installing, configuring, updating, rolling back, b
 ## Layout on the server
 
 ```
-/srv/baza-wiedzy/
+/srv/baza-wiedzy/       # git checkout of tag vX.Y.Z (offline server: the release files of the bundle)
 ├── docker-compose.yml
 ├── .env                 # configuration and secrets (chmod 600)
 ├── scripts/             # update.sh, rollback.sh, backup.sh, restore.sh (lib/ops.sh: shared lock)
@@ -119,17 +119,17 @@ CI (`.github/workflows/ci.yml`, on pushes to `main` and on pull requests) runs t
 
 ## Updating
 
-`scripts/update.sh` (Phase 6 stage C, ADR-043) updates the running installation to another release. Run it from the files of the **target** release: its `docker-compose.yml`, `.env.example` and `scripts/` are used.
+`scripts/update.sh` (Phase 6 stage C, ADR-043) updates the running installation to another release. The installation directory is a **git checkout at the tag of the release** (decided 2026-12-17); `update.sh` runs from the files of the **target** release (its `docker-compose.yml`, `.env.example` and `scripts/`) and refuses (exit 18) when the checkout is not at tag `vX.Y.Z` or has local changes other than `.env` and `logs/` (both ignored by git, like `secrets/`). An offline server uses the release files of the offline bundle instead, with the same rule (Offline server).
 
 ```
 cd /srv/baza-wiedzy
-git fetch --tags && git checkout v1.2.0         # offline server: copy the release files instead
+git fetch --tags && git checkout v1.2.0         # offline server: unpack the release files (Offline server)
 ./scripts/update.sh 1.2.0 --dry-run              # every check and the plan; nothing is changed
 ./scripts/update.sh 1.2.0 --backup               # --backup: make a backup first unless one is fresh
 ```
 
 What `update.sh` does, in this order (it stops at the first problem and says what to do):
-1. **Checks that change nothing**: no backup, restore, update or rollback of the project runs (one lock for all four); Docker answers; `.env` has every variable that `.env.example` of the release sets (compared by **name** only, values are never read or printed; variables only commented out in `.env.example` are optional); `docker compose config` accepts the Compose file with the new version; the installation runs; at least `UPDATE_MIN_FREE_MB` (3072) free for Docker; the four images of the release are present — pulled, or loaded from the offline bundle with `SKIP_PULL=1` — **before anything is stopped**; the database schema is not newer than the release (that would be a rollback).
+1. **Checks that change nothing**: no backup, restore, update or rollback of the project runs (one lock for all four); the files are release `X.Y.Z` (above); Docker answers; `.env` has every variable that `.env.example` of the release sets (compared by **name** only, values are never read or printed; variables only commented out in `.env.example` are optional); `docker compose config` accepts the Compose file with the new version; the installation runs; at least `UPDATE_MIN_FREE_MB` (3072) free for Docker; the four images of the release are present — pulled, or loaded from the offline bundle with `SKIP_PULL=1` — **before anything is stopped**; the database schema is not newer than the release (that would be a rollback).
 2. **A fresh backup**: the newest successful backup of this project (`backup.sh status --latest`) is younger than `UPDATE_BACKUP_MAX_AGE_HOURS` (24). Otherwise it stops (exit 13); with `--backup` it runs `scripts/backup.sh` first.
 3. Stops `worker` and `ocr-worker`; users keep working on the old version during the migration.
 4. `baza-wiedzy migrate` in a one-off container of the new release.
@@ -157,6 +157,7 @@ Expected end: `updated 1.1.0 -> 1.2.0 in N s (unavailable about N s); login page
 | 14 | The migration failed; the old version still serves users, workers are stopped | Read the error, fix, run again; meanwhile `docker compose up -d worker ocr-worker`; a damaged database: restore the backup from before the update |
 | 15 | The new version does not become ready | `docker compose logs app worker ocr-worker`; go back with `scripts/rollback.sh` |
 | 16 | Updated and running, a check after the update failed | Login page or search probe: `docker compose logs app`; `search-check`: `reindex-search --missing` (`--all` when the changelog says so) |
+| 18 | The files are not release `X.Y.Z`: the checkout is not at tag `vX.Y.Z`, has local changes (`git status` lists them), or the offline release files differ from `RELEASE.sha256` | `git fetch --tags && git checkout vX.Y.Z`; local changes: look at them, then `git stash` or `git checkout -- .` (discards them); offline: unpack the release files again (Offline server) |
 
 Migrations are expand-only (`expand/contract`), so the previous release still runs on the new schema; a release with a migration that is not backward compatible marks it (`contract = True`, ADR-043), says so in its changelog, and then a rollback is refused (only a restore of the backup from before the update helps).
 
@@ -191,15 +192,31 @@ The script takes the image list from `docker-compose.yml` (with the `antivirus` 
 | redis | `redis:8.10.3-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3` |
 | clamav (optional profile) | `clamav/clamav:1.5.4@sha256:7054e3f34308c384ea43cd786ea17abf899bd44af40af9f1b099853d7a5c214e` |
 
-Output: `baza-wiedzy-images-X.Y.Z.tar` (about 0.7 GB), `.tar.sha256` and `baza-wiedzy-images-X.Y.Z.txt` (each reference with its image ID). Copy the three files and the release's `docker-compose.yml`, `.env.example` and `scripts/` to the server, then:
+Output: `baza-wiedzy-images-X.Y.Z.tar` (about 0.7 GB), `.tar.sha256` and `baza-wiedzy-images-X.Y.Z.txt` (each reference with its image ID), plus the **release files** `baza-wiedzy-release-X.Y.Z.tar.gz` and its `.sha256`: the files of tag `vX.Y.Z` (`git archive`, so exactly the release) with `RELEASE` (version and commit) and `RELEASE.sha256` (a checksum of every file). On an offline server they take the place of the git checkout: `update.sh` refuses (exit 18) release files of another version, changed or missing files and files that are not part of the release; only `.env`, `logs/` and `secrets/` may be added. `scripts/offline_bundle.sh --files-only X.Y.Z <dir>` writes only the release files (no Docker needed).
+
+First installation on an offline server (copy the five files to e.g. `/media/bundle`):
 
 ```
-sha256sum -c baza-wiedzy-images-X.Y.Z.tar.sha256     # expect: OK
-docker load -i baza-wiedzy-images-X.Y.Z.tar          # lists 6 "Loaded image" lines
-docker compose up -d --pull never
+sha256sum -c /media/bundle/*.sha256                  # expect: OK for both archives
+docker load -i /media/bundle/baza-wiedzy-images-X.Y.Z.tar   # lists 6 "Loaded image" lines
+mkdir -p /srv/baza-wiedzy && cd /srv/baza-wiedzy
+tar -xzf /media/bundle/baza-wiedzy-release-X.Y.Z.tar.gz --strip-components=1
+cp .env.example .env && chmod 600 .env               # then as in First installation, with --pull never
 ```
 
-Updates later: load the bundle of the new release the same way, then `SKIP_PULL=1 ./scripts/update.sh X.Y.Z` (Updating; it refuses when an image is not loaded). Requirement: Docker Engine with the containerd image store (default for new installations of Docker Engine 29+; check: `docker info -f '{{.DriverStatus}}'` shows `io.containerd.snapshotter.v1`). The digest-pinned `redis` and `clamav` references are resolved from the loaded images only with that store; with the older store `up --pull never` fails with `No such image` for them.
+Update on an offline server (the old release files are replaced; `.env`, `logs/` and `secrets/` stay):
+
+```
+cd /srv/baza-wiedzy
+sha256sum -c /media/bundle/*.sha256 && docker load -i /media/bundle/baza-wiedzy-images-X.Y.Z.tar
+old="$(awk 'NR == 1 { print $1 }' RELEASE)"           # keep the Compose file of the running release for rollback.sh
+mkdir -p "logs/releases/$old" && cp docker-compose.yml "logs/releases/$old/"
+sed 's/^[0-9a-f]*  //' RELEASE.sha256 | xargs -d '\n' rm -f -- && rm -f RELEASE RELEASE.sha256 && find . -type d -empty -delete
+tar -xzf /media/bundle/baza-wiedzy-release-X.Y.Z.tar.gz --strip-components=1
+SKIP_PULL=1 ./scripts/update.sh X.Y.Z --dry-run      # then without --dry-run (Updating)
+```
+
+`SKIP_PULL=1` (or the line `SKIP_PULL=1` in `.env`) makes `update.sh` and `rollback.sh` refuse instead of pulling when an image is not loaded. Requirement: Docker Engine with the containerd image store (default for new installations of Docker Engine 29+; check: `docker info -f '{{.DriverStatus}}'` shows `io.containerd.snapshotter.v1`). The digest-pinned `redis` and `clamav` references are resolved from the loaded images only with that store; with the older store `up --pull never` fails with `No such image` for them.
 
 ### After changing search configuration
 

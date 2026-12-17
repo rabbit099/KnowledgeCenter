@@ -3,8 +3,10 @@
 #
 #   scripts/update.sh <version> [--backup] [--dry-run] [options]
 #
-# Run it from a checkout (or copy) of the TARGET release: its docker-compose.yml, .env.example
-# and scripts/ are used. Options: --backup (make a backup first when the last one is not fresh),
+# Run it from the files of the TARGET release: a git checkout at tag v<version> without local
+# changes (other than .env and logs/), or on an offline server the unpacked release files of
+# offline_bundle.sh (RELEASE, RELEASE.sha256). Its docker-compose.yml, .env.example and
+# scripts/ are used. Options: --backup (make a backup first when the last one is not fresh),
 # --env-file <file> (default ./.env), --project <Compose project> (default baza-wiedzy),
 # --compose-file <file> (default ./docker-compose.yml), --dry-run (every check, the plan, no
 # change; may pull the images of the target, which changes no installation).
@@ -21,7 +23,8 @@
 # Settings (environment, or lines in the env file; the environment wins):
 # UPDATE_BACKUP_MAX_AGE_HOURS (24), UPDATE_MIN_FREE_MB (3072), UPDATE_READY_TIMEOUT seconds
 # (180), SKIP_PULL=1 (offline server: the images must be loaded from the offline bundle);
-# environment only: UPDATE_LOG (default logs/update.log of the project directory).
+# environment only: UPDATE_LOG (default logs/update.log of the project directory),
+# UPDATE_ALLOW_UNRELEASED=1 (tests and development only: skip the release-files check).
 #
 # Exit codes: 0 updated (or already at that version), 1 unexpected failure, 2 usage or
 # configuration error (also: the installation does not run), 5 a backup, restore, update or
@@ -30,7 +33,8 @@
 # file is invalid, 12 images of the target not available, 13 no fresh backup (or the backup
 # failed), 14 migration failed (the old version still runs; workers stopped), 15 the new version
 # does not become ready (go back with rollback.sh), 16 updated and running, but a check after
-# the update failed (see the message).
+# the update failed (see the message), 18 the files are not release <version> (checkout not at
+# tag v<version>, local changes, or an offline release tree that differs from its RELEASE.sha256).
 #
 # Output and logs/update.log: versions, counts, durations; never secrets, file names or titles.
 # shellcheck disable=SC2016  # "$..." in single quotes is expanded inside the containers, on purpose
@@ -171,9 +175,53 @@ CURRENT="$(env_value APP_VERSION "")"
 PREFIX="$(env_value IMAGE_PREFIX ghcr.io/change-me/baza-wiedzy)"
 [ -n "$CURRENT" ] || die 2 "APP_VERSION is not set in the env file"
 
+# The files that update.sh runs from must be exactly release $TARGET (decided 2026-12-17):
+# a git checkout at tag v$TARGET with no local changes except .env and logs/ (both ignored by
+# git), or an unpacked release tree of offline_bundle.sh. Prints the problem, nothing when OK.
+release_files_problem() {  # release_files_problem <directory>
+    local dir="$1" top tags changes version
+    if top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)"; then
+        tags="$(git -C "$top" tag --points-at HEAD 2>/dev/null)"
+        if ! printf '%s\n' "$tags" | awk -v t="v$TARGET" '$0 == t { f = 1 } END { exit !f }'; then
+            echo "the checkout in $top is not at tag v$TARGET (it is at $(git -C "$top" describe --tags --always 2>/dev/null || echo unknown))"
+            return
+        fi
+        changes="$(git -C "$top" status --porcelain --untracked-files=all 2>/dev/null \
+            | awk '{ p = substr($0, 4) } p != ".env" && p !~ /^logs\// { n++ } END { print n + 0 }')"
+        [ "$changes" = 0 ] || echo "the checkout in $top has $changes local change(s) (git status lists them)"
+        return
+    fi
+    if [ -f "$dir/RELEASE" ] && [ -f "$dir/RELEASE.sha256" ]; then
+        version="$(awk 'NR == 1 { print $1 }' "$dir/RELEASE")"
+        if [ "$version" != "$TARGET" ]; then
+            echo "the release files in $dir are release ${version:-unknown}, not $TARGET"
+            return
+        fi
+        if ! (cd "$dir" && sha256sum --check --quiet --strict RELEASE.sha256 >/dev/null 2>&1); then
+            echo "files in $dir differ from RELEASE.sha256 (changed or missing; sha256sum -c RELEASE.sha256 lists them)"
+            return
+        fi
+        changes="$(cd "$dir" && comm -13 <(sed 's/^[0-9a-f]*  //' RELEASE.sha256 | sort) \
+            <(find . -type f ! -path ./.env ! -path './logs/*' ! -path './secrets/*' ! -name RELEASE \
+                ! -name RELEASE.sha256 -printf '%P\n' | sort) | awk 'END { print NR }')"
+        [ "$changes" = 0 ] || echo "$dir has $changes file(s) that are not part of release $TARGET"
+        return
+    fi
+    echo "$dir is neither a git checkout nor unpacked release files of offline_bundle.sh"
+}
+
 # --- 1. checks that change nothing --------------------------------------------------------
 ops_lock "$PROJECT" || die 5 "a backup, restore, update or rollback of project $PROJECT is running" \
     "wait until it has finished, then run update.sh again"
+if [ "${UPDATE_ALLOW_UNRELEASED:-0}" = 1 ]; then
+    log "note: release files not checked (UPDATE_ALLOW_UNRELEASED=1, tests and development only)"
+else
+    for dir in "$(cd "$(dirname "$COMPOSE_FILE")" && pwd)" "$PROJECT_DIR"; do
+        problem="$(release_files_problem "$dir")"
+        [ -z "$problem" ] || die 18 "$problem" \
+            "on the server: git fetch --tags && git checkout v$TARGET (git stash or git checkout -- . discards local changes); offline: unpack baza-wiedzy-release-$TARGET.tar.gz as described in Offline server; then run update.sh again"
+    done
+fi
 docker info >/dev/null 2>&1 || die 2 "Docker does not answer" "start Docker (systemctl start docker)"
 log "update of project $PROJECT: $CURRENT -> $TARGET$( [ "$DRY_RUN" = 1 ] && echo ' (dry run: nothing is changed)')"
 

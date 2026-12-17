@@ -66,6 +66,9 @@ env_of() { awk -v n="$2" 'index($0, n "=") == 1 { print substr($0, length(n) + 2
 old_compose() { docker compose -p "$PROJECT" --project-directory "$PWD" -f "$WORK/old/docker-compose.yml" --env-file "$ENV" "$@"; }
 cur_compose() { docker compose -p "$PROJECT" -f docker-compose.yml --env-file "$ENV" "$@"; }
 export UPDATE_LOG="$WORK/logs/update.log" BW_LOCK_DIR="$WORK"
+# The target is the working tree (tag "smoke"), not a release checkout: the release-files check
+# (exit 18) is covered by tests/ops/test_update_cli.py.
+export UPDATE_ALLOW_UNRELEASED=1
 
 # shellcheck disable=SC2317,SC2329  # invoked through trap
 cleanup() {

@@ -16,7 +16,7 @@ Wszystko, czego potrzebuje operator: instalacja, konfiguracja, aktualizacje, rol
 ## Układ na serwerze
 
 ```
-/srv/baza-wiedzy/
+/srv/baza-wiedzy/       # checkout git tagu vX.Y.Z (serwer offline: pliki wydania z paczki)
 ├── docker-compose.yml
 ├── .env                 # konfiguracja i sekrety (chmod 600)
 ├── scripts/             # update.sh, rollback.sh, backup.sh, restore.sh (lib/ops.sh: wspólna blokada)
@@ -119,17 +119,17 @@ CI (`.github/workflows/ci.yml`, przy pushu na `main` i przy pull requestach) uru
 
 ## Aktualizacja
 
-`scripts/update.sh` (Faza 6 etap C, ADR-043) aktualizuje działającą instalację do innego wydania. Uruchamiaj go z plików wydania **docelowego**: używa jego `docker-compose.yml`, `.env.example` i `scripts/`.
+`scripts/update.sh` (Faza 6 etap C, ADR-043) aktualizuje działającą instalację do innego wydania. Katalog instalacji to **checkout git na tagu wydania** (decyzja z 2026-12-17); `update.sh` działa z plików wydania **docelowego** (jego `docker-compose.yml`, `.env.example` i `scripts/`) i odmawia (kod 18), gdy checkout nie jest na tagu `vX.Y.Z` albo ma lokalne zmiany poza `.env` i `logs/` (oba ignorowane przez git, tak jak `secrets/`). Serwer offline używa zamiast tego plików wydania z paczki offline, z tą samą zasadą (Serwer offline).
 
 ```
 cd /srv/baza-wiedzy
-git fetch --tags && git checkout v1.2.0         # serwer offline: zamiast tego skopiuj pliki wydania
+git fetch --tags && git checkout v1.2.0         # serwer offline: rozpakuj pliki wydania (Serwer offline)
 ./scripts/update.sh 1.2.0 --dry-run              # wszystkie sprawdzenia i plan; nic nie jest zmieniane
 ./scripts/update.sh 1.2.0 --backup               # --backup: najpierw kopia, chyba że jest świeża
 ```
 
 Co robi `update.sh`, w tej kolejności (zatrzymuje się na pierwszym problemie i mówi, co zrobić):
-1. **Sprawdzenia, które niczego nie zmieniają**: nie trwa kopia, odtwarzanie, aktualizacja ani wycofanie tego projektu (jedna blokada dla wszystkich czterech); Docker odpowiada; `.env` ma każdą zmienną ustawioną w `.env.example` wydania (porównanie wyłącznie po **nazwach**, wartości nigdy nie są czytane ani wypisywane; zmienne tylko zakomentowane w `.env.example` są opcjonalne); `docker compose config` akceptuje plik Compose z nową wersją; instalacja działa; co najmniej `UPDATE_MIN_FREE_MB` (3072) wolnego miejsca dla Dockera; cztery obrazy wydania są dostępne — pobrane albo wczytane z paczki offline przy `SKIP_PULL=1` — **zanim cokolwiek zostanie zatrzymane**; schemat bazy nie jest nowszy niż wydanie (to byłoby wycofanie).
+1. **Sprawdzenia, które niczego nie zmieniają**: nie trwa kopia, odtwarzanie, aktualizacja ani wycofanie tego projektu (jedna blokada dla wszystkich czterech); pliki są wydaniem `X.Y.Z` (powyżej); Docker odpowiada; `.env` ma każdą zmienną ustawioną w `.env.example` wydania (porównanie wyłącznie po **nazwach**, wartości nigdy nie są czytane ani wypisywane; zmienne tylko zakomentowane w `.env.example` są opcjonalne); `docker compose config` akceptuje plik Compose z nową wersją; instalacja działa; co najmniej `UPDATE_MIN_FREE_MB` (3072) wolnego miejsca dla Dockera; cztery obrazy wydania są dostępne — pobrane albo wczytane z paczki offline przy `SKIP_PULL=1` — **zanim cokolwiek zostanie zatrzymane**; schemat bazy nie jest nowszy niż wydanie (to byłoby wycofanie).
 2. **Świeża kopia**: najnowsza udana kopia tego projektu (`backup.sh status --latest`) jest młodsza niż `UPDATE_BACKUP_MAX_AGE_HOURS` (24). W przeciwnym razie przerywa (kod 13); z `--backup` najpierw uruchamia `scripts/backup.sh`.
 3. Zatrzymuje `worker` i `ocr-worker`; użytkownicy pracują na starej wersji w trakcie migracji.
 4. `baza-wiedzy migrate` w jednorazowym kontenerze nowego wydania.
@@ -157,6 +157,7 @@ Oczekiwany koniec: `updated 1.1.0 -> 1.2.0 in N s (unavailable about N s); login
 | 14 | Migracja się nie udała; stara wersja nadal obsługuje użytkowników, workery zatrzymane | Przeczytaj błąd, popraw, uruchom ponownie; w międzyczasie `docker compose up -d worker ocr-worker`; uszkodzona baza: odtwórz kopię sprzed aktualizacji |
 | 15 | Nowa wersja nie osiąga gotowości | `docker compose logs app worker ocr-worker`; wycofaj przez `scripts/rollback.sh` |
 | 16 | Zaktualizowano i działa, ale sprawdzenie po aktualizacji nie przeszło | Strona logowania lub search probe: `docker compose logs app`; `search-check`: `reindex-search --missing` (`--all`, gdy changelog tak mówi) |
+| 18 | Pliki nie są wydaniem `X.Y.Z`: checkout nie jest na tagu `vX.Y.Z`, ma lokalne zmiany (`git status` je pokazuje) albo pliki wydania offline różnią się od `RELEASE.sha256` | `git fetch --tags && git checkout vX.Y.Z`; lokalne zmiany: obejrzyj je, potem `git stash` albo `git checkout -- .` (odrzuca je); offline: rozpakuj ponownie pliki wydania (Serwer offline) |
 
 Migracje są wyłącznie typu expand (`expand/contract`), więc poprzednie wydanie nadal działa na nowym schemacie; wydanie z migracją niezgodną wstecz oznacza ją (`contract = True`, ADR-043), pisze o tym w changelogu, a wtedy wycofanie jest odrzucane (pomaga tylko odtworzenie kopii sprzed aktualizacji).
 
@@ -191,15 +192,31 @@ Skrypt bierze listę obrazów z `docker-compose.yml` (z profilem `antivirus`; `w
 | redis | `redis:8.10.3-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3` |
 | clamav (profil opcjonalny) | `clamav/clamav:1.5.4@sha256:7054e3f34308c384ea43cd786ea17abf899bd44af40af9f1b099853d7a5c214e` |
 
-Wynik: `baza-wiedzy-images-X.Y.Z.tar` (około 0,7 GB), `.tar.sha256` i `baza-wiedzy-images-X.Y.Z.txt` (każde odwołanie z identyfikatorem obrazu). Skopiuj te trzy pliki oraz `docker-compose.yml`, `.env.example` i `scripts/` z wydania na serwer, potem:
+Wynik: `baza-wiedzy-images-X.Y.Z.tar` (około 0,7 GB), `.tar.sha256` i `baza-wiedzy-images-X.Y.Z.txt` (każde odwołanie z identyfikatorem obrazu), a także **pliki wydania** `baza-wiedzy-release-X.Y.Z.tar.gz` z jego `.sha256`: pliki tagu `vX.Y.Z` (`git archive`, więc dokładnie wydanie) z `RELEASE` (wersja i commit) i `RELEASE.sha256` (suma kontrolna każdego pliku). Na serwerze offline zastępują checkout git: `update.sh` odmawia (kod 18) plików wydania innej wersji, plików zmienionych lub brakujących oraz plików spoza wydania; dodane mogą być tylko `.env`, `logs/` i `secrets/`. `scripts/offline_bundle.sh --files-only X.Y.Z <katalog>` zapisuje tylko pliki wydania (bez Dockera).
+
+Pierwsza instalacja na serwerze offline (skopiuj pięć plików np. do `/media/bundle`):
 
 ```
-sha256sum -c baza-wiedzy-images-X.Y.Z.tar.sha256     # oczekiwane: OK
-docker load -i baza-wiedzy-images-X.Y.Z.tar          # 6 linii "Loaded image"
-docker compose up -d --pull never
+sha256sum -c /media/bundle/*.sha256                  # oczekiwane: OK dla obu archiwów
+docker load -i /media/bundle/baza-wiedzy-images-X.Y.Z.tar   # 6 linii "Loaded image"
+mkdir -p /srv/baza-wiedzy && cd /srv/baza-wiedzy
+tar -xzf /media/bundle/baza-wiedzy-release-X.Y.Z.tar.gz --strip-components=1
+cp .env.example .env && chmod 600 .env               # dalej jak w Pierwsza instalacja, z --pull never
 ```
 
-Kolejne aktualizacje: wczytaj tak samo paczkę nowego wydania, potem `SKIP_PULL=1 ./scripts/update.sh X.Y.Z` (Aktualizacja; odmawia, gdy któryś obraz nie jest wczytany). Wymaganie: Docker Engine z magazynem obrazów containerd (domyślny w nowych instalacjach Docker Engine 29+; sprawdzenie: `docker info -f '{{.DriverStatus}}'` pokazuje `io.containerd.snapshotter.v1`). Odwołania `redis` i `clamav` przypięte digestem są rozwiązywane z załadowanych obrazów tylko przy tym magazynie; przy starszym `up --pull never` kończy się dla nich błędem `No such image`.
+Aktualizacja na serwerze offline (stare pliki wydania są zastępowane; `.env`, `logs/` i `secrets/` zostają):
+
+```
+cd /srv/baza-wiedzy
+sha256sum -c /media/bundle/*.sha256 && docker load -i /media/bundle/baza-wiedzy-images-X.Y.Z.tar
+old="$(awk 'NR == 1 { print $1 }' RELEASE)"           # zachowaj plik Compose działającego wydania dla rollback.sh
+mkdir -p "logs/releases/$old" && cp docker-compose.yml "logs/releases/$old/"
+sed 's/^[0-9a-f]*  //' RELEASE.sha256 | xargs -d '\n' rm -f -- && rm -f RELEASE RELEASE.sha256 && find . -type d -empty -delete
+tar -xzf /media/bundle/baza-wiedzy-release-X.Y.Z.tar.gz --strip-components=1
+SKIP_PULL=1 ./scripts/update.sh X.Y.Z --dry-run      # potem bez --dry-run (Aktualizacja)
+```
+
+`SKIP_PULL=1` (albo wiersz `SKIP_PULL=1` w `.env`) sprawia, że `update.sh` i `rollback.sh` odmawiają zamiast pobierać, gdy obraz nie jest wczytany. Wymaganie: Docker Engine z magazynem obrazów containerd (domyślny w nowych instalacjach Docker Engine 29+; sprawdzenie: `docker info -f '{{.DriverStatus}}'` pokazuje `io.containerd.snapshotter.v1`). Odwołania `redis` i `clamav` przypięte digestem są rozwiązywane z załadowanych obrazów tylko przy tym magazynie; przy starszym `up --pull never` kończy się dla nich błędem `No such image`.
 
 ### Po zmianie konfiguracji wyszukiwania
 

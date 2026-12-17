@@ -16,6 +16,7 @@ Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowan
 - Jedna blokada operacji na projekt Compose dla kopii, odtwarzania, aktualizacji i wycofania (`scripts/lib/ops.sh`).
 - `make update-test` (także w CI): poprzednie wydanie wypełnione przez własny kod, zaktualizowane, wycofane i ponownie zaktualizowane, z porównaniem danych, wyszukiwań, wersji i podglądów; `make perf-update N=20000` (ręcznie).
 - CLI: `baza-wiedzy rollback-check`, `baza-wiedzy search-probe`; `backup.sh status --latest`.
+- `update.sh` odmawia (kod 18) działania z plików, które nie są dokładnie wydaniem docelowym: checkout git nie na tagu `vX.Y.Z` albo z lokalnymi zmianami (poza `.env` i `logs/`), albo pliki wydania offline różne od ich `RELEASE.sha256`. Paczka offline zawiera teraz także pliki wydania (`baza-wiedzy-release-X.Y.Z.tar.gz`; `offline_bundle.sh --files-only`).
 
 ### Zmieniono
 - Dokumentacja kopii: okno nocne jako zmierzone zalecenie (p95 wyszukiwania 479 ms bez kopii i 579 ms w jej trakcie na 20 000 syntetycznych dokumentów, cztery osoby szukające jednocześnie).

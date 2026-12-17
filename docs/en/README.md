@@ -86,6 +86,8 @@ Tick items when they are finished and documented.
 - [x] `update.sh` recreates `worker` (and `ocr-worker`) together with `app`, so that `/ready` does not report `no heartbeat for queue preview` (or `search`) after an update with a new worker command (0.6.0)
 - [ ] Import of older documents: run with `PREVIEW_AUTO=false`, then fill in the previews with `baza-wiedzy previews --missing` (ADR-039)
 - [ ] Operator guide complete
+- [ ] Backlog: a maintenance page from Caddy during the restart of an update (about 9 s; ADR-043)
+- [ ] With release 0.8.0 (the first real migration after v0.6.0): `make update-test` covers the update 0.7.x → 0.8.0 with that migration (ADR-043)
 
 ### Phase 7 — Hardening and acceptance
 - [ ] Security review against `CLAUDE.md` section 8

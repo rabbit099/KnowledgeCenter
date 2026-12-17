@@ -16,6 +16,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 - One operations lock per Compose project for backup, restore, update and rollback (`scripts/lib/ops.sh`).
 - `make update-test` (also in CI): the previous release, seeded by its own code, updated, rolled back and updated again with data, searches, versions and previews compared; `make perf-update N=20000` (manual).
 - CLI: `baza-wiedzy rollback-check`, `baza-wiedzy search-probe`; `backup.sh status --latest`.
+- `update.sh` refuses (exit 18) to run from files that are not exactly the target release: a git checkout not at tag `vX.Y.Z` or with local changes (other than `.env` and `logs/`), or offline release files that differ from their `RELEASE.sha256`. The offline bundle now also contains the release files (`baza-wiedzy-release-X.Y.Z.tar.gz`; `offline_bundle.sh --files-only`).
 
 ### Changed
 - Backup documentation: the night window is a measured recommendation (search p95 479 ms without and 579 ms during a backup on 20,000 synthetic documents, four people searching).
