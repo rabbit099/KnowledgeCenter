@@ -20,7 +20,7 @@
 #
 # Exit codes: 0 restored, 1 failed (the target may be half restored: fix the cause and run
 # again with --force-overwrite), 2 usage or configuration error, 4 the backup does not verify,
-# 5 another restore into this project is running, 8 the target has data (give
+# 5 a backup, restore, update or rollback of this project is running (one lock, ADR-043), 8 the target has data (give
 # --force-overwrite), 9 the target runs and has data (never overwritten: stop it first),
 # 10 the backup is from another release (schema or db image; see the message).
 #
@@ -33,6 +33,8 @@ trap 'rc=$?; if [[ $- == *e* ]]; then printf "%s ERROR: unexpected failure at li
 
 PROG="restore.sh"
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/ops.sh
+. "$PROJECT_DIR/scripts/lib/ops.sh"
 ENV_FILE="$PROJECT_DIR/.env"
 COMPOSE_FILE="$PROJECT_DIR/docker-compose.yml"
 PROJECT="baza-wiedzy"
@@ -91,7 +93,7 @@ json_field() {  # json_field <file> <name>: a top-level string or number value
     sed -n "s/^  \"$2\": \"\{0,1\}\([^\",]*\)\"\{0,1\},\{0,1\}$/\1/p" "$1" | awk 'NR == 1'
 }
 
-compose() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"; }
+compose() { docker compose -p "$PROJECT" --project-directory "$PROJECT_DIR" -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"; }
 app_run() { compose run --rm -T --no-deps app "$@"; }
 psql_db() { compose exec -T db sh -c 'exec psql -X -q -t -A -U postgres -d "$APP_DB_NAME" -v ON_ERROR_STOP=1' ; }
 volume() { printf '%s_%s' "$PROJECT" "$1"; }
@@ -117,8 +119,7 @@ log "backup: release $B_VERSION, $B_DOCUMENTS documents, $B_VERSIONS versions, $
 
 # --- 2. the target ------------------------------------------------------------------------
 if [ "$DRY_RUN" = 0 ]; then
-    exec 9>"${XDG_RUNTIME_DIR:-/tmp}/baza-wiedzy-restore-$PROJECT.lock"
-    flock -n 9 || die 5 "another restore into project $PROJECT is running"
+    ops_lock "$PROJECT" || die 5 "a backup, restore, update or rollback of project $PROJECT is running"
 fi
 T_VERSION="$(env_value APP_VERSION "")"
 T_PREFIX="$(env_value IMAGE_PREFIX ghcr.io/change-me/baza-wiedzy)"

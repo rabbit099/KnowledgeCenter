@@ -5,9 +5,10 @@
 #   scripts/backup.sh verify <dir> [--identity <key file>]
 #                                           check sums; with a private key also decrypt and read
 #   scripts/backup.sh prune [--dry-run]     apply the retention (also done after every run)
-#   scripts/backup.sh status [--age-seconds]
-#                                           last result (status.json), or seconds since the last
-#                                           success for monitoring (Zabbix)
+#   scripts/backup.sh status [--age-seconds | --latest]
+#                                           last result (status.json), seconds since the last
+#                                           success for monitoring (Zabbix), or the directory of
+#                                           the last successful backup (update.sh)
 # Common options: --env-file <.env> (default ./.env), --project <Compose project>
 # (default baza-wiedzy), --compose-file <file> (default ./docker-compose.yml).
 #
@@ -49,7 +50,8 @@
 #
 # Exit codes: 0 done, 1 backup failed, 2 usage or configuration error, 3 backup done but the
 # remote copy failed, 4 verification failed, 5 another backup is running, 6 not enough disk,
-# 7 inconsistent twice (versions deleted during both attempts; try again later).
+# 7 inconsistent twice (versions deleted during both attempts; try again later). Exit code 5
+# also when a restore, update or rollback of the same project runs (one lock, ADR-043).
 #
 # Logs contain counts, sizes and durations only: never file names, titles or secrets.
 # shellcheck disable=SC2016  # "$..." in single quotes is expanded inside the containers, on purpose
@@ -60,6 +62,8 @@ trap 'rc=$?; if [[ $- == *e* ]]; then printf "%s ERROR: unexpected failure at li
 
 PROG="backup.sh"
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/ops.sh
+. "$PROJECT_DIR/scripts/lib/ops.sh"
 ENV_FILE="$PROJECT_DIR/.env"
 COMPOSE_FILE="$PROJECT_DIR/docker-compose.yml"
 PROJECT="baza-wiedzy"
@@ -68,6 +72,7 @@ DRY_RUN=0
 IDENTITY=""
 TARGET=""
 AGE_SECONDS=0
+LATEST=0
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 die() { local code="$1"; shift; log "ERROR: $*" >&2; exit "$code"; }
@@ -96,6 +101,7 @@ while [ $# -gt 0 ]; do
         --project) [ $# -ge 2 ] || die 2 "--project needs a name"; PROJECT="$2"; shift ;;
         --compose-file) [ $# -ge 2 ] || die 2 "--compose-file needs a file"; COMPOSE_FILE="$2"; shift ;;
         --age-seconds) AGE_SECONDS=1 ;;
+        --latest) LATEST=1 ;;
         -h|--help) usage ;;
         *) die 2 "unknown argument: $1 (see $PROG --help)" ;;
     esac
@@ -259,7 +265,12 @@ JSON
 
 show_status() {
     [ -f "$STATUS_FILE" ] || die 1 "no backup has run yet ($STATUS_FILE missing)"
-    if [ "$AGE_SECONDS" = 1 ]; then
+    if [ "$LATEST" = 1 ]; then
+        local dir
+        dir="$(json_field "$STATUS_FILE" last_success_dir)"
+        [ -n "$dir" ] && [ -f "$BACKUP_DIR/$dir/manifest.json" ] || die 1 "no successful backup in $BACKUP_DIR"
+        echo "$BACKUP_DIR/$dir"
+    elif [ "$AGE_SECONDS" = 1 ]; then
         local epoch
         epoch="$(json_field "$STATUS_FILE" last_success_epoch)"
         if [ -z "$epoch" ] || [ "$epoch" = 0 ]; then echo 999999999; else echo $(( $(date +%s) - epoch )); fi
@@ -313,7 +324,7 @@ verify() {  # verify <dir>: 0 or 4
 }
 
 # --- backup -------------------------------------------------------------------------------
-compose() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"; }
+compose() { docker compose -p "$PROJECT" --project-directory "$PROJECT_DIR" -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"; }
 # Shell snippet for the containers: $p = the low-priority prefix (nice, and ionice when present).
 low_priority() { printf 'p="nice -n %s"; if command -v ionice >/dev/null 2>&1; then p="ionice -c3 $p"; fi' "$NICENESS"; }
 psql_db() { compose exec -T db sh -c 'exec psql -X -q -t -A -U postgres -d "$APP_DB_NAME" -v ON_ERROR_STOP=1' ; }
@@ -360,6 +371,7 @@ run_backup() {
         chmod 700 "$BACKUP_DIR"
         exec 9>"$BACKUP_DIR/.lock"
         flock -n 9 || die 5 "another backup is running ($BACKUP_DIR/.lock)"
+        ops_lock "$PROJECT" || die 5 "a restore, update or rollback of project $PROJECT is running"
     fi
 
     local running svc

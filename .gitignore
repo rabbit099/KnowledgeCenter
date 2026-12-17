@@ -40,3 +40,4 @@ Thumbs.db
 /zapytania*.txt
 /queries*.txt
 *.relevance.txt
+/logs/

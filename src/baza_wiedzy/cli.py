@@ -53,6 +53,62 @@ def _schema_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def _rollback_check(args: argparse.Namespace) -> int:
+    """Can the release with these script heads run on the schema of this code? (rollback.sh,
+    ADR-043). Run in the current image; no database needed. Exit 0 yes, 3 a contract
+    migration is in between (only a restore of the pre-update backup helps)."""
+    from alembic.script import ScriptDirectory
+
+    from baza_wiedzy.core.config import Settings
+    from baza_wiedzy.core.db.migrate import contract_revisions, expected_heads, make_config
+
+    cfg = make_config(Settings())
+    script = ScriptDirectory.from_config(cfg)
+    try:
+        newer, contract = contract_revisions(script, expected_heads(cfg), args.heads)
+    except Exception as exc:  # an unknown revision: the target is newer or not a release
+        raise _CliError(f"Unknown revision ({type(exc).__name__}): is the target newer?") from exc
+    print(f"Revisions newer than the target: {len(newer)}")
+    if contract:
+        print(f"Contract migrations (the target cannot run on this schema): {' '.join(contract)}")
+        return 3
+    print("The target runs on this schema (expand-only migrations).")
+    return 0
+
+
+def _search_probe(_: argparse.Namespace) -> int:
+    """One search through the whole search path (all three configurations, visibility in SQL)
+    as a user who sees every document; prints counts and time only (update.sh, ADR-043)."""
+    import time
+    import uuid
+
+    from baza_wiedzy.core.permissions.service import CurrentUser
+    from baza_wiedzy.modules.search.backend import SearchRequest
+    from baza_wiedzy.modules.search.postgres import PostgresBackend
+
+    rt = _search_runtime()
+    probe = CurrentUser(
+        uuid.uuid4(),
+        "search-probe",
+        "search-probe",
+        "local",
+        True,
+        frozenset({"documents.read", "documents.read_drafts", "documents.edit_any"}),
+    )
+    started = time.monotonic()
+    try:
+        with rt.session_factory() as db:
+            page = PostgresBackend(rt.settings).search(
+                db,
+                probe,
+                SearchRequest(query="umowa or dokument or protokół", include_archived=True),
+            )
+    finally:
+        rt.close()
+    print(f"Search probe: {page.total} result(s), {(time.monotonic() - started) * 1000:.0f} ms.")
+    return 0
+
+
 def _revision(args: argparse.Namespace) -> int:
     from baza_wiedzy.core.config import Settings
     from baza_wiedzy.core.db.migrate import new_revision
@@ -833,6 +889,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     schema_compare.add_argument("revisions", nargs="+", metavar="REVISION")
     schema_compare.set_defaults(handler=_schema_compare)
+
+    rollback_check = commands.add_parser(
+        "rollback-check",
+        help="can the release with these script heads run on this schema? exit 3: a contract "
+        "migration is in between (rollback.sh; no database needed)",
+    )
+    rollback_check.add_argument("heads", nargs="+", metavar="HEAD")
+    rollback_check.set_defaults(handler=_rollback_check)
+
+    search_probe = commands.add_parser(
+        "search-probe",
+        help="one search over every document; prints the count and time only (update.sh)",
+    )
+    search_probe.set_defaults(handler=_search_probe)
 
     revision = commands.add_parser(
         "revision", help="create an empty migration in the branch of a module (development)"
