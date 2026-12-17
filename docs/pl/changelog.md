@@ -1,10 +1,14 @@
 # Dziennik zmian
 
-> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-17
+> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-17
 
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowanie: [SemVer](https://semver.org/lang/pl/).
 
 ## [Unreleased]
+
+## [0.7.0] - 2026-12-17
+
+Faza 6a, utrzymanie: szyfrowane kopie i odtwarzanie, aktualizacje i wycofania ze sprawdzeniami, harmonogram, rotacja logów, monitoring w Zabbixie, runbook pierwszej instalacji. Bez migracji, bez reindeksacji (zobacz Uwagi do aktualizacji).
 
 ### Dodano
 - **Kopie zapasowe** (Faza 6 etap A, ADR-041): `scripts/backup.sh` wykonuje zaszyfrowaną kopię działającego systemu — `pg_dump` bazy i oryginały dokładnie tych wersji, które są w tym dumpie, oraz wstrzymane wgrania, strumieniowo przez age dla dwóch odbiorców (klucz administratora i zapasowy; klucze prywatne nigdy nie leżą na serwerze), z `manifest.json` (wersja aplikacji, rewizje schematu, obraz db, liczby), `SHA256SUMS` i weryfikacją, zanim kopia stanie się ostateczna. `--dry-run` (tylko plan), `verify <katalog> [--identity <klucz>]`, `prune [--dry-run]` (najnowsza z każdego z 7 dni, 4 tygodni, 6 miesięcy), `status [--age-seconds]` i `BACKUP_DIR/status.json` dla monitoringu, hak kopii zdalnej (`BACKUP_REMOTE_CMD`, zalecany rsync po SSH), sprawdzenie miejsca na dysku, blokada i kody wyjścia 0–7 (7: dwa razy niespójna, gdy wersje są usuwane w trakcie kopii i jej automatycznej drugiej próby); nieudane albo przerwane uruchomienie nigdy nie rusza istniejącej kopii. Nowe ustawienia `BACKUP_*` w `.env.example`. Wymaga `age` na serwerze (`apt-get install age`). Odtwarzanie ręczne do czasu `restore.sh` (etap B): deployment-operations.md, Odtwarzanie.
@@ -33,6 +37,16 @@ Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowan
 
 ### Usunięto
 - Opisany wcześniej `env.backup` (kopia `.env` w każdej kopii): sekrety są teraz przechowywane osobno (deployment-operations.md, Backup).
+
+### Migracje
+- Brak migracji. Głowy bez zmian od 0.6.0: `core_0003`, `documents_0010`, `ingestion_0002`, `search_0003`. Reindeksacja niepotrzebna.
+
+### Uwagi do aktualizacji
+- **Przed aktualizacją** (jednorazowo): `sudo apt-get install -y age logrotate`; utwórz dwie pary kluczy age na komputerze administratora i umieść klucze publiczne na serwerze (deployment-operations.md, Backup, „Klucze i szyfrowanie”); dopisz do `.env` wiersze `BACKUP_*` z `.env.example` wydania (`BACKUP_DIR` poza katalogiem instalacji). `update.sh` wypisuje każdą brakującą zmienną z nazwy i kończy się kodem 11, dopóki ich nie ma.
+- **Katalog instalacji staje się checkoutem git na tagu wydania** (ADR-043; `update.sh` odmawia czegokolwiek innego kodem 18). Jeśli 0.6.0 zainstalowano przez skopiowanie plików: `sudo git clone --branch v0.7.0 https://github.com/<właściciel>/baza-wiedzy.git /srv/baza-wiedzy.new`, skopiuj do niego `.env`, `secrets/` (i `logs/`, jeśli jest) z zachowaniem właścicieli i uprawnień (`cp -a`), potem zamień katalogi (`mv /srv/baza-wiedzy /srv/baza-wiedzy.0.6.0 && mv /srv/baza-wiedzy.new /srv/baza-wiedzy`). Dane są w wolumenach Dockera projektu `baza-wiedzy` i to ich nie dotyczy. Serwery offline: pliki wydania z paczki (deployment-operations.md, Serwer offline).
+- **Sama aktualizacja**, z checkoutu v0.7.0: `scripts/update.sh 0.7.0 --dry-run`, potem `scripts/update.sh 0.7.0 --backup` (pierwsza kopia powstaje, zanim cokolwiek zostanie zatrzymane; oczekiwany koniec: `updated 0.6.0 -> 0.7.0 in N s (unavailable about N s); login page, search probe and search-check OK`; około 10 s bez usługi). Pomiary na danych syntetycznych: deployment-operations.md, Aktualizacja.
+- **Po aktualizacji**: `sudo scripts/install_schedule.sh` (timery i rotacja logów; usuń wiersz crona, jeśli dodano go ręcznie dla kopii), pozycje Zabbixa (deployment-operations.md, Monitoring, Zabbix) i jeden test odtwarzania (`scripts/restore_drill.sh` z kluczem testu albo odtworzenie na pustej maszynie).
+- **Wycofanie do 0.6.0** działa (`scripts/rollback.sh`; bez zmiany schematu pomiędzy); skrypty 0.7.0 nadal służą do kopii. Zachowaj obrazy 0.6.0, dopóki istnieją kopie wykonane z nim (ADR-042).
 
 ## [0.6.0] - 2026-12-16
 

@@ -1,10 +1,14 @@
 # Changelog
 
-> Applies to: v0.6.0 · Last reviewed: 2026-12-17
+> Applies to: v0.7.0 · Last reviewed: 2026-12-17
 
 Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.7.0] - 2026-12-17
+
+Phase 6a, operations: encrypted backups and restore, updates and rollbacks with checks, the schedule, log rotation, monitoring with Zabbix, the first installation runbook. No migrations, no reindex (see Upgrade notes).
 
 ### Added
 - **Backups** (Phase 6 stage A, ADR-041): `scripts/backup.sh` makes an encrypted backup of the running system — `pg_dump` of the database and the original files of exactly the versions in that dump, plus held uploads, streamed through age for two recipients (the administrator's and a spare key; private keys are never on the server), with `manifest.json` (app version, schema revisions, db image, counts), `SHA256SUMS` and a verification before the backup is final. `--dry-run` (plan only), `verify <dir> [--identity <key>]`, `prune [--dry-run]` (newest of each of 7 days, 4 weeks, 6 months), `status [--age-seconds]` and `BACKUP_DIR/status.json` for monitoring, a remote copy hook (`BACKUP_REMOTE_CMD`, rsync over SSH recommended), a disk space check, a lock and exit codes 0–7 (7: inconsistent twice, when versions are deleted during both the backup and its automatic second attempt); a failed or interrupted run never touches an existing backup. New settings `BACKUP_*` in `.env.example`. Needs `age` on the server (`apt-get install age`). Restore by hand until `restore.sh` (stage B): deployment-operations.md, Restore.
@@ -33,6 +37,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 
 ### Removed
 - The documented `env.backup` (a copy of `.env` inside each backup): secrets are kept separately now (deployment-operations.md, Backup).
+
+### Database
+- No migrations. Heads unchanged since 0.6.0: `core_0003`, `documents_0010`, `ingestion_0002`, `search_0003`. No reindex needed.
+
+### Upgrade notes
+- **Before the update** (once): `sudo apt-get install -y age logrotate`; make the two age key pairs on the administrator's computer and put the public keys on the server (deployment-operations.md, Backup, "Keys and encryption"); add the `BACKUP_*` lines of the release's `.env.example` to `.env` (`BACKUP_DIR` outside the installation directory). `update.sh` lists every missing variable by name and stops with exit code 11 until they are there.
+- **The installation directory becomes a git checkout at the release tag** (ADR-043; `update.sh` refuses anything else with exit code 18). If 0.6.0 was installed by copying files: `sudo git clone --branch v0.7.0 https://github.com/<owner>/baza-wiedzy.git /srv/baza-wiedzy.new`, copy `.env`, `secrets/` (and `logs/`, if any) into it keeping their owners and modes (`cp -a`), then swap the directories (`mv /srv/baza-wiedzy /srv/baza-wiedzy.0.6.0 && mv /srv/baza-wiedzy.new /srv/baza-wiedzy`). The data lives in the Docker volumes of the project `baza-wiedzy` and is not affected. Offline servers: the release files of the bundle (deployment-operations.md, Offline server).
+- **The update itself**, from the checkout of v0.7.0: `scripts/update.sh 0.7.0 --dry-run`, then `scripts/update.sh 0.7.0 --backup` (the first backup is made before anything stops; expected end: `updated 0.6.0 -> 0.7.0 in N s (unavailable about N s); login page, search probe and search-check OK`; about 10 s without service). Measured on synthetic data: deployment-operations.md, Updating.
+- **After the update**: `sudo scripts/install_schedule.sh` (timers and log rotation; remove any cron line you added for backups by hand), the Zabbix items (deployment-operations.md, Monitoring, Zabbix), and one restore test (`scripts/restore_drill.sh` with a drill key, or a restore onto an empty machine).
+- **Rollback to 0.6.0** works (`scripts/rollback.sh`; no schema change in between); the scripts of 0.7.0 stay usable for backups. Keep the 0.6.0 images while backups made with it exist (ADR-042).
 
 ## [0.6.0] - 2026-12-16
 
