@@ -25,11 +25,12 @@ jobs:
   restore-test:
     name: Backup, restore into a second project, compare
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # tag v0.6.0, built from a worktree (a release without restore commands)
       - name: age for the backup (Ubuntu package)
         run: |
           command -v age >/dev/null 2>&1 \

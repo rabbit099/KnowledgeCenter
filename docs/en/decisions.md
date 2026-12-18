@@ -1,6 +1,6 @@
 # Decisions, assumptions and open questions
 
-> Applies to: v0.7.0 · Last reviewed: 2026-12-17
+> Applies to: v0.7.0 · Last reviewed: 2026-12-18
 
 Decision log (ADR). New decisions are appended; an old decision is never rewritten, only superseded by a new entry.
 
@@ -185,6 +185,8 @@ Status: accepted (2026-11-20). Phase 3, stage D. The author (owner) of a documen
 **Alternatives.** Restoring over a running installation (faster in an emergency, but one wrong argument destroys the live data; a stopped target with `--force-overwrite` covers the real case); backing up Redis (the queue would come back with jobs of versions that changed after the dump; reconciliation from the database is the source of truth either way); upgrading the dump during the restore (see (2)).
 
 **Consequences.** A restore of an older backup needs the images of its release: GHCR keeps every tag, and offline servers keep the offline bundle of each release in use. Images and offline bundles of every release that a kept backup may come from (the backup retention: up to 6 months, ADR-041) are never deleted — neither from GHCR nor from the server — until the last backup of that release has been rotated away (decided 2026-12-17). The restore takes the time of a full search-check and the previews of every PDF (measured RTO in deployment-operations.md, Restore). The CI restore test adds a few minutes to every release.
+
+**Amendment (2026-12-18).** The release of the target is judged by its app image alone (migrations read with functions that every release since 0.6.0 has), never by git or `logs/releases/`. 0.6.0 has no `schema-compare`, `storage-cleanup --dry-run` and `reprocess --after-restore`; `restore.sh` does these steps itself with SQL and a file check, so that a backup made before the update to 0.7.0 restores with its own release. `make restore-test` covers it with a real 0.6.0; this code goes when no backup of 0.6.0 is kept any more.
 
 ### ADR-043 — Updates and rollbacks: checks first, a fresh backup, one lock, expand-only rollback
 2026-12-17, Phase 6 stage C. **Status: accepted.** `scripts/update.sh`, `scripts/rollback.sh`, `make update-test` (operations: deployment-operations.md, Updating).

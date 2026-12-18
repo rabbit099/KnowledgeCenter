@@ -267,7 +267,8 @@ log "checks: images of $TARGET present"
 
 read -r -a REV_ARRAY <<< "$REVISIONS"
 compare="$(docker run --rm --network none --entrypoint baza-wiedzy "$PREFIX-app:$TARGET" schema-compare "${REV_ARRAY[@]}" 2>/dev/null | awk 'NR == 1')" \
-    || die 1 "cannot compare the database schema with release $TARGET"
+    || die 1 "image $PREFIX-app:$TARGET does not answer \`baza-wiedzy schema-compare\` (the command exists from release 0.7.0 on)" \
+        "to go back to an older release use scripts/rollback.sh $TARGET; otherwise check that the image starts (docker run --rm --entrypoint baza-wiedzy $PREFIX-app:$TARGET --version)"
 case "$compare" in
     older) MIGRATIONS="yes" ;;
     same) MIGRATIONS="none" ;;

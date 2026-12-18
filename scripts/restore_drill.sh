@@ -6,6 +6,9 @@
 #
 #   scripts/restore_drill.sh [--dry-run] [--keep] [--env-file <file>] [--project <name>] [--compose-file <file>]
 #
+# The drill runs the release of the backup (app_version in its manifest), which right after an
+# update is the previous one: its images must still be on the machine or in the registry.
+#
 # Never touches the installation: the drill project must be named <something>-drill and differ
 # from --project (anything else is refused before any change); it gets its own subnets, ports
 # bound to 127.0.0.1 only, TLS_MODE=internal and LDAP off; only containers and volumes labelled
@@ -87,6 +90,10 @@ docker info >/dev/null 2>&1 || die 2 "Docker does not answer"
 
 latest="$("$PROJECT_DIR/scripts/backup.sh" status --latest --env-file "$ENV_FILE" --project "$PROJECT" 2>/dev/null)" \
     || die 3 "no successful backup of project $PROJECT (scripts/backup.sh status)"
+# The release that made the backup; the installation may have been updated since.
+B_VERSION="$(sed -n 's/^  "app_version": "\([^"]*\)",\{0,1\}$/\1/p' "$latest/manifest.json" | awk 'NR == 1')"
+[[ "$B_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die 1 "the manifest of backup $(basename "$latest") names no release (app_version): make a new backup (scripts/backup.sh)"
+I_VERSION="$(ops_env_value "$ENV_FILE" APP_VERSION "")"
 size_mb="$(du -sm "$latest" | awk '{ print $1 }')"
 root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /)"; [ -d "$root" ] || root=/
 free_mb="$(df -Pm "$root" | awk 'NR == 2 { print $4 }')"
@@ -97,7 +104,7 @@ drill_compose() { docker compose -p "$DRILL" --project-directory "$PROJECT_DIR" 
 leftovers() {  # containers and volumes that carry the drill project's label
     { docker ps -aq --filter "label=com.docker.compose.project=$DRILL"; docker volume ls -q --filter "label=com.docker.compose.project=$DRILL"; } | awk 'END { print NR }'
 }
-log "drill of project $PROJECT into $DRILL: backup $(basename "$latest") ($size_mb MB), $free_mb MB free$( [ "$DRY_RUN" = 1 ] && echo ', dry run: nothing is changed')"
+log "drill of project $PROJECT into $DRILL: backup $(basename "$latest") of release $B_VERSION ($size_mb MB), $free_mb MB free$( [ "$DRY_RUN" = 1 ] && echo ', dry run: nothing is changed')"
 if [ "$DRY_RUN" = 1 ]; then
     log "plan: remove leftovers of $DRILL ($(leftovers) container(s)/volume(s)); restore.sh into $DRILL (ports 127.0.0.1:$HTTP_PORT/$HTTPS_PORT, subnets $DOCKER_SUBNET, $BACKEND_SUBNET); /ready and counts; remove $DRILL$( [ "$KEEP" = 1 ] && echo ' (no: --keep)')"
     exit 0
@@ -105,13 +112,23 @@ fi
 
 WORK="$(mktemp -d)"
 DRILL_ENV="$WORK/drill.env"
-awk -v hp="127.0.0.1:$HTTP_PORT" -v sp="127.0.0.1:$HTTPS_PORT" -v ds="$DOCKER_SUBNET" -v bs="$BACKEND_SUBNET" -v ip="$PROXY_IP" '
+awk -v hp="127.0.0.1:$HTTP_PORT" -v sp="127.0.0.1:$HTTPS_PORT" -v ds="$DOCKER_SUBNET" -v bs="$BACKEND_SUBNET" -v ip="$PROXY_IP" -v ver="$B_VERSION" '
     BEGIN { o["HTTP_PORT"] = hp; o["HTTPS_PORT"] = sp; o["DOCKER_SUBNET"] = ds; o["BACKEND_SUBNET"] = bs
-            o["PROXY_IP"] = ip; o["TLS_MODE"] = "internal"; o["PUBLIC_HOSTNAME"] = "localhost"
+            o["PROXY_IP"] = ip; o["APP_VERSION"] = ver; o["TLS_MODE"] = "internal"; o["PUBLIC_HOSTNAME"] = "localhost"
             o["LDAP_ENABLED"] = "false"; o["BACKUP_REMOTE_CMD"] = "" }
     match($0, /^[A-Z][A-Z0-9_]*=/) { n = substr($0, 1, RLENGTH - 1); if (n in o) { print n "=" o[n]; seen[n] = 1; next } }
     { print }
     END { for (n in o) if (!(n in seen)) print n "=" o[n] }' "$ENV_FILE" > "$DRILL_ENV"
+
+if [ "$B_VERSION" != "$I_VERSION" ]; then
+    log "the backup is from release $B_VERSION, the installation runs ${I_VERSION:-an unknown release}: the drill runs $B_VERSION"
+    # Its own Compose file, when update.sh kept it or its git tag is here; else the current one.
+    if [ -r "$PROJECT_DIR/logs/releases/$B_VERSION/docker-compose.yml" ]; then
+        COMPOSE_FILE="$PROJECT_DIR/logs/releases/$B_VERSION/docker-compose.yml"
+    elif git -C "$PROJECT_DIR" show "v$B_VERSION:docker-compose.yml" > "$WORK/docker-compose.yml" 2>/dev/null; then
+        COMPOSE_FILE="$WORK/docker-compose.yml"
+    fi
+fi
 
 remove_drill() {
     if [ "$(leftovers)" != 0 ]; then
@@ -141,4 +158,4 @@ fi
 rc=0
 "$PROJECT_DIR/scripts/restore.sh" "$latest" --identity "$IDENTITY" --env-file "$DRILL_ENV" \
     --project "$DRILL" --compose-file "$COMPOSE_FILE" || rc=$?
-[ "$rc" = 0 ] || die 1 "restore.sh exit $rc: the backup $(basename "$latest") did NOT restore (see above; deployment-operations.md, Restore)"
+[ "$rc" = 0 ] || die 1 "restore.sh exit $rc: the backup $(basename "$latest") of release $B_VERSION did NOT restore; the reason is in the restore.sh ERROR line above (deployment-operations.md, Restore)"

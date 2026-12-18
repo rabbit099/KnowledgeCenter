@@ -37,3 +37,38 @@ ops_env_value() {  # ops_env_value <env file> <NAME> <default>: one line of the 
         }' "$1" 2>/dev/null)"
     printf '%s' "${value:-$3}"
 }
+
+ops_last_line() {  # ops_last_line <file>: the last non-empty line of an error output, shortened
+    awk 'NF { l = $0 } END { print substr(l, 1, 300) }' "$1" 2>/dev/null
+}
+
+# Compare schema revisions (of a database or a backup manifest) with the migrations inside the
+# app image of a release: prints `same`, `older` or `newer`, then `code heads: ...`. The same
+# answer as `baza-wiedzy schema-compare`, but that command exists only from 0.7.0 on; this uses
+# functions that every release since 0.6.0 has. No database, no network, no files of the host.
+ops_schema_compare() {  # ops_schema_compare <app image> <error file> <revision...>
+    local image="$1" errors="$2"
+    shift 2
+    docker run --rm --network none --entrypoint python "$image" -c '
+import sys
+from alembic.script import ScriptDirectory
+from baza_wiedzy.core.config import Settings
+from baza_wiedzy.core.db.migrate import applied_revisions, expected_heads, make_config
+cfg = make_config(Settings())
+script = ScriptDirectory.from_config(cfg)
+expected = expected_heads(cfg)
+def known(rev):
+    try:
+        return script.get_revision(rev) is not None
+    except Exception:
+        return False
+revs = sys.argv[1:]
+if not all(known(r) for r in revs):
+    print("newer")
+elif expected <= applied_revisions(script, revs):
+    print("same")
+else:
+    print("older")
+print("code heads: " + " ".join(sorted(expected)))
+' "$@" 2>"$errors"
+}

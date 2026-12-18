@@ -1,6 +1,6 @@
 # Decyzje, założenia i otwarte pytania
 
-> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-17
+> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-18
 
 Rejestr decyzji (ADR). Nowe decyzje się dopisuje; starej decyzji nigdy się nie przepisuje, tylko zastępuje ją nowym wpisem.
 
@@ -185,6 +185,8 @@ Status: przyjęta (2026-11-20). Faza 3, etap D. Autor (właściciel) dokumentu j
 **Alternatywy.** Odtwarzanie na działającą instalację (szybsze w awarii, ale jeden błędny argument niszczy żywe dane; zatrzymany cel z `--force-overwrite` pokrywa rzeczywisty przypadek); kopia Redis (kolejka wróciłaby z zadaniami wersji zmienionych po dumpie; uzgadnianie z bazy i tak jest źródłem prawdy); aktualizacja dumpa w trakcie odtwarzania (zobacz (2)).
 
 **Skutki.** Odtworzenie starszej kopii wymaga obrazów jej wydania: GHCR przechowuje każdy tag, a serwery offline trzymają paczkę offline każdego używanego wydania. Obrazów i paczek offline wydań, z których może pochodzić przechowywana kopia (retencja kopii: do 6 miesięcy, ADR-041), nie usuwa się — ani z GHCR, ani z serwera — dopóki ostatnia kopia tego wydania nie wypadnie z retencji (decyzja 2026-12-17). Odtwarzanie trwa tyle, co pełny search-check i podglądy każdego PDF (zmierzone RTO w deployment-operations.md, Odtwarzanie). Test odtwarzania w CI dodaje kilka minut do każdego wydania.
+
+**Uzupełnienie (2026-12-18).** O wydaniu celu decyduje wyłącznie jego obraz app (migracje czytane funkcjami, które ma każde wydanie od 0.6.0), nigdy git ani `logs/releases/`. 0.6.0 nie ma `schema-compare`, `storage-cleanup --dry-run` ani `reprocess --after-restore`; `restore.sh` wykonuje te kroki sam, zapytaniami SQL i sprawdzeniem plików, więc kopia sprzed aktualizacji do 0.7.0 odtwarza się własnym wydaniem. `make restore-test` sprawdza to na prawdziwym 0.6.0; ten kod zniknie, gdy nie będzie już przechowywanej żadnej kopii z 0.6.0.
 
 ### ADR-043 — Aktualizacje i wycofania: najpierw sprawdzenia, świeża kopia, jedna blokada, wycofanie tylko przy migracjach expand
 2026-12-17, Faza 6 etap C. **Status: przyjęte.** `scripts/update.sh`, `scripts/rollback.sh`, `make update-test` (obsługa: deployment-operations.md, Aktualizacja).

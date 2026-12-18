@@ -176,31 +176,13 @@ done
 REVISIONS="$(docker compose -p "$PROJECT" --project-directory "$PROJECT_DIR" -f "$CURRENT_COMPOSE" --env-file "$ENV_FILE" exec -T db sh -c 'exec psql -X -q -t -A -U postgres -d "$APP_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT version_num FROM alembic_version ORDER BY 1"' \
     | awk 'NF { printf "%s%s", (n++ ? " " : ""), $1 }')" || die 2 "cannot read the schema version from the database"
 read -r -a REV_ARRAY <<< "$REVISIONS"
-# The same comparison as `baza-wiedzy schema-compare` (from 0.7.0), written with the functions
-# every release since 0.6.0 has, so that it also runs in the image of an older release.
-answer="$(docker run --rm --network none --entrypoint python "$PREFIX-app:$TARGET" -c '
-import sys
-from alembic.script import ScriptDirectory
-from baza_wiedzy.core.config import Settings
-from baza_wiedzy.core.db.migrate import applied_revisions, expected_heads, make_config
-cfg = make_config(Settings())
-script = ScriptDirectory.from_config(cfg)
-expected = expected_heads(cfg)
-def known(rev):
-    try:
-        return script.get_revision(rev) is not None
-    except Exception:
-        return False
-revs = sys.argv[1:]
-if not all(known(r) for r in revs):
-    print("newer")
-elif expected <= applied_revisions(script, revs):
-    print("same")
-else:
-    print("older")
-print("code heads: " + " ".join(sorted(expected)))
-' "${REV_ARRAY[@]}" 2>/dev/null)" \
-    || die 1 "cannot compare the database schema with release $TARGET (releases before 0.6.0: Rollback by hand)"
+errors="$(mktemp)"
+answer="$(ops_schema_compare "$PREFIX-app:$TARGET" "$errors" "${REV_ARRAY[@]}")" || {
+    reason="$(ops_last_line "$errors")"; rm -f "$errors"
+    die 1 "cannot read the migrations of release $TARGET from image $PREFIX-app:$TARGET: ${reason:-no message}" \
+        "check that the image starts (docker run --rm --entrypoint python $PREFIX-app:$TARGET --version); releases before 0.6.0: Rollback by hand"
+}
+rm -f "$errors"
 compare="$(printf '%s\n' "$answer" | awk 'NR == 1')"
 heads="$(printf '%s\n' "$answer" | sed -n 's/^code heads: //p')"
 case "$compare" in

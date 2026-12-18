@@ -24,6 +24,10 @@
 # --force-overwrite), 9 the target runs and has data (never overwritten: stop it first),
 # 10 the backup is from another release (schema or db image; see the message).
 #
+# The scripts may be newer than the release of the backup. Release 0.6.0 has no commands for a
+# restore (schema-compare, storage-cleanup --dry-run, reprocess --after-restore came with
+# 0.7.0): restore.sh then does these steps itself, with the same result.
+#
 # Output: counts, durations and random IDs only; never file names, titles or secrets.
 # shellcheck disable=SC2016  # "$..." in single quotes is expanded inside the containers, on purpose
 set -Eeuo pipefail
@@ -130,14 +134,29 @@ for image in "$APP_IMAGE" "$DB_IMAGE"; do
     if ! docker image inspect "$image" >/dev/null 2>&1; then
         # Also in a dry run: the checks need the images (pulling changes no installation).
         log "pulling the images of release $T_VERSION"
-        compose pull --quiet app worker ocr-worker db proxy || die 1 "cannot pull the images of release $T_VERSION"
+        compose pull --quiet app worker ocr-worker db proxy \
+            || die 1 "image $image is not on this machine and cannot be pulled (see the message above): check IMAGE_PREFIX and APP_VERSION in the env file, the network and docker login ghcr.io, or load the offline bundle of release $T_VERSION (docker load -i baza-wiedzy-images-$T_VERSION.tar)"
     fi
 done
 
-# Same schema as the code of the target release?
+# Same schema as the code of the target release? The migrations are read from its app image
+# (not from git or logs/releases/), also when that release is older than these scripts.
 read -r -a REVISIONS <<< "$B_REVISIONS"
-compare="$(docker run --rm --network none --entrypoint baza-wiedzy "$APP_IMAGE" schema-compare "${REVISIONS[@]}" 2>/dev/null | awk 'NR == 1')" \
-    || die 1 "cannot compare the schema with release $T_VERSION"
+errors="$(mktemp)"
+trap 'rm -f "$errors"' EXIT
+answer="$(ops_schema_compare "$APP_IMAGE" "$errors" "${REVISIONS[@]}")" \
+    || die 1 "cannot read the migrations of release $T_VERSION from image $APP_IMAGE: $(ops_last_line "$errors"). Check that the image starts (docker run --rm --entrypoint python $APP_IMAGE --version) and is a release from 0.6.0 on (older ones cannot be restored with this script); damaged image: docker pull it or load the offline bundle of $T_VERSION again"
+compare="$(printf '%s\n' "$answer" | awk 'NR == 1')"
+# Does the release have the commands for a restore (0.7.0 and later)? argparse: exit 2 = no.
+OWN_COMMANDS=1
+rc=0
+docker run --rm --network none --entrypoint baza-wiedzy "$APP_IMAGE" schema-compare --help >/dev/null 2>"$errors" || rc=$?
+case "$rc" in
+    0) ;;
+    2) OWN_COMMANDS=0
+       log "release $T_VERSION has no commands for a restore (they came with 0.7.0): this script does those steps itself" ;;
+    *) die 1 "image $APP_IMAGE does not run baza-wiedzy (exit $rc): $(ops_last_line "$errors")" ;;
+esac
 case "$compare" in
     same) log "schema: the backup matches the migrations of release $T_VERSION" ;;
     older) die 10 "the backup is from an older schema (release $B_VERSION): restore it with release $B_VERSION (APP_VERSION=$B_VERSION in the env file), then update with scripts/update.sh" ;;
@@ -228,14 +247,39 @@ set -e
 log "migrate"
 app_run baza-wiedzy migrate | sed 's/^/  /' || die 1 "migrate failed"
 
+storage_check() {  # every version has its original file? (storage-cleanup --dry-run)
+    if [ "$OWN_COMMANDS" = 1 ]; then app_run baza-wiedzy storage-cleanup --dry-run; return; fi
+    echo 'SELECT storage_key FROM doc_versions;' | psql_db | app_run python -c '
+import sys
+from pathlib import Path
+keys = sys.stdin.read().split()
+root = Path("/data/storage/originals")
+missing = sum(not (root / k[:2] / k[2:4] / k).is_file() for k in keys)
+print(f"Versions without their original file: {missing} of {len(keys)}.")
+sys.exit(1 if missing else 0)'
+}
+requeue() {  # work that was only in the queue, every started attempt counts as interrupted
+    if [ "$OWN_COMMANDS" = 1 ]; then app_run baza-wiedzy reprocess --after-restore; return; fi
+    # No worker runs yet. Previews are not in the backup: "ready" ones have lost their files.
+    psql_db <<'SQL' || return 1
+BEGIN;
+UPDATE doc_versions SET processing_started_at = NULL WHERE processing_status = 'processing';
+UPDATE doc_versions SET ocr_status = 'queued' WHERE ocr_status = 'running';
+UPDATE doc_versions SET preview_status = NULL, preview_pages = NULL, preview_truncated = NULL
+ WHERE preview_status = 'ready';
+COMMIT;
+SQL
+    app_run baza-wiedzy reprocess --stuck
+}
+
 log "storage: check (dry run), then remove the files of deleted versions"
-if ! app_run baza-wiedzy storage-cleanup --dry-run | sed 's/^/  /'; then
+if ! storage_check | sed 's/^/  /'; then
     die 1 "storage check failed: versions without their original file (see above); the restore is incomplete"
 fi
 app_run baza-wiedzy storage-cleanup | sed 's/^/  /' || die 1 "storage-cleanup failed"
 
 log "reconcile: the job queue is not in the backup"
-app_run baza-wiedzy reprocess --after-restore | sed 's/^/  /' || die 1 "reprocess --after-restore failed"
+requeue | sed 's/^/  /' || die 1 "queueing the interrupted work failed (reprocess)"
 if [ "$REINDEX_ALL" = 1 ]; then
     log "search index: rebuild (another db image)"
     app_run baza-wiedzy reindex-search --all | sed 's/^/  /' || die 1 "reindex-search --all failed"
