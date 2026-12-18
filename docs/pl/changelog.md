@@ -1,12 +1,12 @@
 # Dziennik zmian
 
-> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-17
+> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-18
 
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowanie: [SemVer](https://semver.org/lang/pl/).
 
 ## [Unreleased]
 
-## [0.7.0] - 2026-12-17
+## [0.7.0] - 2026-12-18
 
 Faza 6a, utrzymanie: szyfrowane kopie i odtwarzanie, aktualizacje i wycofania ze sprawdzeniami, harmonogram, rotacja logów, monitoring w Zabbixie, runbook pierwszej instalacji. Bez migracji, bez reindeksacji (zobacz Uwagi do aktualizacji).
 

@@ -1,12 +1,12 @@
 # Changelog
 
-> Applies to: v0.7.0 · Last reviewed: 2026-12-17
+> Applies to: v0.7.0 · Last reviewed: 2026-12-18
 
 Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.7.0] - 2026-12-17
+## [0.7.0] - 2026-12-18
 
 Phase 6a, operations: encrypted backups and restore, updates and rollbacks with checks, the schedule, log rotation, monitoring with Zabbix, the first installation runbook. No migrations, no reindex (see Upgrade notes).
 
