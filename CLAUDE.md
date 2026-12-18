@@ -82,7 +82,7 @@ baza-wiedzy/
 │       ├── ingestion/     # module.py, extractors/, pipeline.py, sandbox.py, outbox.py, language.py, tasks.py (queues ingestion, ocr, preview), ocr.py, preview.py + preview_child.py (page previews of PDFs, ADR-039), services/api.py
 │       └── search/        # module.py, models.py, backend.py (SearchBackend), postgres.py (queries, ranking), identifiers.py, indexer.py, tasks.py (search.refresh_document), snippets.py, routes, services/api.py
 ├── tests/             # unit/, integration/, search_golden/, ops/ (scripts without a stack (test_restore_cli.py with a stand-in for docker), fake_tar/ for the smoke test, restore_check.py for make restore-test and make update-test), fixtures/ (synthetic generators: samples.py, ole2.py, msg.py; search_corpus.py: golden corpus + make probki)
-├── scripts/           # check_docs.py, check_release.py, smoke_test.sh, offline_bundle.sh, make_samples.py, backup.sh (ADR-041), restore.sh + restore_test.sh (ADR-042), perf_backup.sh, update.sh + rollback.sh + update_test.sh (ADR-043), lib/ops.sh (shared lock), install_schedule.sh + systemd/ (timers, logrotate, cron example), storage_cleanup.sh, monitor.sh, restore_drill.sh (ADR-044)
+├── scripts/           # check_docs.py, check_release.py, smoke_test.sh, offline_bundle.sh, make_samples.py, test_clean.sh (make test-clean), backup.sh (ADR-041), restore.sh + restore_test.sh (ADR-042), perf_backup.sh, update.sh + rollback.sh + update_test.sh (ADR-043), lib/ops.sh (shared lock), install_schedule.sh + systemd/ (timers, logrotate, cron example), storage_cleanup.sh, monitor.sh, restore_drill.sh (ADR-044)
 ├── docs/
 │   ├── en/
 │   └── pl/
@@ -91,7 +91,7 @@ baza-wiedzy/
 
 ## 5. Commands (keep the Makefile as the single entry point)
 
-`make up` · `make down` · `make logs` · `make test` · `make test-db` · `make smoke` · `make lint` (incl. `make lint-workflows`, `make lint-shell`) · `make fmt` · `make migrate` · `make revision branch=<branch> m="message"` · `make shell` · `make seed-samples` · `make probki DIR=<dir>` · `make perf N=<docs>` (manual) · `make perf-ocr PAGES=<n> [BEST=1]` (manual) · `make perf-preview DOCS=<n>` (manual) · `make perf-backup N=<docs>` (manual) · `make perf-update N=<docs>` (manual) · `make restore-test` · `make update-test` · `make relevance DIR=<docs> QUERIES=<file> AS=<user> [OCR=1]` (local only; company files never inside the public repository) · `make docs-check` · `make messages` · `make build`
+`make up` · `make down` · `make logs` · `make test` · `make test-clean` · `make test-db` · `make smoke` · `make lint` (incl. `make lint-workflows`, `make lint-shell`) · `make fmt` · `make migrate` · `make revision branch=<branch> m="message"` · `make shell` · `make seed-samples` · `make probki DIR=<dir>` · `make perf N=<docs>` (manual) · `make perf-ocr PAGES=<n> [BEST=1]` (manual) · `make perf-preview DOCS=<n>` (manual) · `make perf-backup N=<docs>` (manual) · `make perf-update N=<docs>` (manual) · `make restore-test` · `make update-test` · `make relevance DIR=<docs> QUERIES=<file> AS=<user> [OCR=1]` (local only; company files never inside the public repository) · `make docs-check` · `make messages` · `make build`
 
 If you add or rename a command, update this section and `docs/*/deployment-operations.md`.
 
@@ -168,6 +168,7 @@ The documentation is part of the product and you maintain it.
 - New behaviour comes with tests. Bug fixes come with a regression test.
 - Unit tests for extractors use small synthetic fixtures for each format, including: a text PDF, a scanned PDF, DOCX with a table, DOC, TXT in UTF-8 and Windows-1250, EML with a PDF attachment, MSG with an attachment.
 - Integration tests run against real Postgres and Redis in Docker (no mocking the database).
+- Tests depend only on tracked files: never on `.env`, `logs/`, `secrets/`, `backups/`, `perf-results/` or other local files, and they write only to temporary directories (guarded in `tests/ops/conftest.py`). A test that needs a tool (age, logrotate, systemd-analyze, Docker, Tesseract, LibreOffice) is skipped with a reason when it is missing, and does not compare a tool's output whitespace by whitespace (versions differ).
 - Permission tests: a matrix of roles × actions, including "reader cannot see drafts" and "reader cannot find drafts through search".
 - A performance test generates a synthetic corpus of 20,000 documents; search p95 target < 500 ms.
 
@@ -178,6 +179,7 @@ Data in the repository is synthetic only. Phone numbers from the range 600 100 x
 ## 11. Git workflow
 
 - Feature branches, small commits, Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`).
+- Before every push: commit, then `make test-clean` (`make test` of the commit in a clean worktree, as in CI) besides `make lint` and `make docs-check`. A green `make test` in the working directory is not enough.
 - `main` is protected; CI (lint, types, tests, docs-check, image build) must pass.
 - Releases: SemVer tags `vX.Y.Z` trigger image builds to GHCR, published only after CI and the restore and update tests pass. The tag must equal `version` in `pyproject.toml` and both changelogs must have a `## [X.Y.Z]` section (`scripts/check_release.py`). The changelog `[Unreleased]` section becomes the new version. Workflow actions are pinned to commit SHAs; only the release publish job may write packages. Workflows are checked by `make lint` (actionlint, pinned image) and `tests/unit/test_github_config.py`: GitHub rejects a workflow with a YAML error as a whole and runs nothing, so quote step names containing `: ` or ` #`.
 

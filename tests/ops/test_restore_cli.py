@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RESTORE = ROOT / "scripts" / "restore.sh"
 DRILL = ROOT / "scripts" / "restore_drill.sh"
 
-pytestmark = pytest.mark.skipif(shutil.which("flock") is None, reason="flock is needed")
+pytestmark = pytest.mark.skipif(shutil.which("flock") is None, reason="restore.sh needs flock")
 
 # FAKE_IMAGES: images "on this machine". FAKE_PYTHON / FAKE_CLI: what a container answers.
 DOCKER = r"""#!/usr/bin/env bash

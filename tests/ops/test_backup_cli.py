@@ -25,8 +25,8 @@ AGE = shutil.which("age")
 AGE_KEYGEN = shutil.which("age-keygen")
 
 pytestmark = pytest.mark.skipif(
-    AGE is None or AGE_KEYGEN is None or shutil.which("flock") is None,
-    reason="age and flock are needed (apt-get install age); run in CI",
+    None in (AGE, AGE_KEYGEN, shutil.which("flock"), shutil.which("docker")),
+    reason="backup.sh needs age, flock and the docker command (apt-get install age); run in CI",
 )
 
 
@@ -103,7 +103,7 @@ def test_usage_errors_exit_2(argv: list[str], env: dict[str, str]) -> None:
     ("override", "message"),
     [
         ({"BACKUP_DIR": "relative/dir"}, "absolute path"),
-        ({"BACKUP_DIR": str(ROOT / "backups")}, "inside the project"),
+        ({"BACKUP_DIR": str(ROOT / "no-such-directory-of-the-tests")}, "inside the project"),
         ({"BACKUP_KEEP_DAILY": "seven"}, "whole number"),
         (
             {"BACKUP_KEEP_DAILY": "0", "BACKUP_KEEP_WEEKLY": "0", "BACKUP_KEEP_MONTHLY": "0"},
@@ -143,8 +143,6 @@ def test_settings_come_from_the_env_file_and_secrets_are_never_printed(
 
 
 def test_without_a_running_stack_the_backup_fails_cleanly(env: dict[str, str]) -> None:
-    if shutil.which("docker") is None:
-        pytest.skip("docker CLI missing")
     result = run(*args(env), env=env)
     assert result.returncode == 1, result.stderr
     status = json.loads((Path(env["BACKUP_DIR"]) / "status.json").read_text())
@@ -153,8 +151,6 @@ def test_without_a_running_stack_the_backup_fails_cleanly(env: dict[str, str]) -
 
 
 def test_dry_run_writes_nothing(env: dict[str, str]) -> None:
-    if shutil.which("docker") is None:
-        pytest.skip("docker CLI missing")
     result = run(*args(env, "--dry-run"), env=env)
     assert result.returncode == 1  # no stack: refused before anything is written
     assert not Path(env["BACKUP_DIR"]).exists()

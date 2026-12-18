@@ -38,6 +38,8 @@ def install(
             str(tmp / "units"),
             "--logrotate-dir",
             str(tmp / "logrotate"),
+            "--log-dir",
+            str(tmp / "logs"),
             "--no-systemctl",
             *args,
         ],
@@ -57,7 +59,7 @@ def test_dry_run_writes_nothing(tmp_path: Path) -> None:
     result = install(tmp_path, "--dry-run", "--with-restore-drill")
     assert result.returncode == 0, result.stderr
     assert "9 change(s) planned" in result.stdout
-    assert not (tmp_path / "units").exists() and not (tmp_path / "logrotate").exists()
+    assert list(tmp_path.iterdir()) == []  # no units, no logrotate rule, no log directory
 
 
 def test_install_is_idempotent_and_the_drill_is_optional(tmp_path: Path) -> None:
@@ -163,9 +165,29 @@ def test_units_lint() -> None:
     assert "Persistent=false" in (TEMPLATES / "restore-drill.timer.in").read_text()
 
 
-@pytest.mark.skipif(shutil.which("logrotate") is None, reason="logrotate not installed")
+def test_units_and_the_logrotate_rule_use_the_log_directory(tmp_path: Path) -> None:
+    assert install(tmp_path).returncode == 0
+    logs = tmp_path / "logs"
+    assert (
+        f"append:{logs}/backup.log" in (tmp_path / "units/baza-wiedzy-backup.service").read_text()
+    )
+    rule = (tmp_path / "logrotate" / "baza-wiedzy").read_text()
+    assert f"{logs}/*.log {{" in rule and "    weekly\n" in rule
+    default = subprocess.run(
+        ["bash", str(INSTALL), "--dry-run", "--env-file", str(ROOT / ".env.example")],
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert default.returncode == 0  # an installation gives no --log-dir: <installation>/logs
+    assert 'LOG_DIR="$PROJECT_DIR/logs"' in INSTALL.read_text()
+
+
+@pytest.mark.skipif(
+    shutil.which("logrotate") is None,
+    reason="logrotate not installed (the rule's text is checked by the test above)",
+)
 def test_the_logrotate_rule_parses(tmp_path: Path) -> None:
     assert install(tmp_path).returncode == 0
+    (tmp_path / "logs" / "backup.log").write_text("synthetic line\n")  # not empty: notifempty
     result = subprocess.run(
         [
             "logrotate",
@@ -179,7 +201,10 @@ def test_the_logrotate_rule_parses(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert f"rotating pattern: {ROOT}/logs/*.log weekly" in result.stdout + result.stderr
+    # logrotate 3.21 (Ubuntu 24.04, CI) prints two spaces before "weekly", 3.22 prints one.
+    output = " ".join((result.stdout + result.stderr).split())
+    assert f"rotating pattern: {tmp_path}/logs/*.log weekly" in output
+    assert f"considering log {tmp_path}/logs/backup.log" in output and "error:" not in output
 
 
 def test_cron_example_lines() -> None:

@@ -15,7 +15,10 @@ ROOT = Path(__file__).resolve().parents[2]
 UPDATE = ROOT / "scripts" / "update.sh"
 ROLLBACK = ROOT / "scripts" / "rollback.sh"
 
-pytestmark = pytest.mark.skipif(shutil.which("flock") is None, reason="flock is needed")
+pytestmark = pytest.mark.skipif(
+    None in (shutil.which("flock"), shutil.which("docker"), shutil.which("git")),
+    reason="update.sh needs flock, git and the docker command; run in CI",
+)
 
 
 def docker_answers() -> bool:

@@ -82,6 +82,10 @@ fmt: ## Format and auto-fix
 test: ## Run tests (unit; integration when the stack is up)
 	uv run --all-extras pytest
 
+.PHONY: test-clean
+test-clean: ## make test of the last commit in a clean git worktree, as in CI (before every push)
+	./scripts/test_clean.sh
+
 .PHONY: messages
 messages: ## Extract UI strings and update the Polish catalog (then translate msgstr)
 	uv run pybabel extract -F babel.cfg --no-location --sort-output --width 100 \

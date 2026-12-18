@@ -2,7 +2,7 @@
 # The scripts append to these files (they open them for each line or run), so no copytruncate
 # and no create: the next write creates the file again. They contain no secrets, file names or
 # titles (CLAUDE.md section 8). Docker's own logs are rotated by Docker (docker-compose.yml).
-@DIR@/logs/*.log {
+@LOG_DIR@/*.log {
     su @OWNER@ @GROUP@
     weekly
     maxsize 20M

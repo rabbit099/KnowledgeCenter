@@ -15,6 +15,9 @@ from baza_wiedzy.core.config import Settings
 # broker unless they bind the actors to one explicitly (baza_wiedzy.core.queue.setup_broker).
 dramatiq.set_broker(StubBroker())
 
+# The developer's .env in the repository must not change what the tests see (CI has none).
+Settings.model_config["env_file"] = None
+
 
 def _env(name: str) -> str:
     value = os.environ.get(name)

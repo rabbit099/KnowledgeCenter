@@ -9,7 +9,7 @@ After=docker.service
 Type=oneshot
 WorkingDirectory=@DIR@
 ExecStart=@DIR@/scripts/backup.sh --env-file @ENV_FILE@ --project @PROJECT@
-StandardOutput=append:@DIR@/logs/backup.log
-StandardError=append:@DIR@/logs/backup.log
+StandardOutput=append:@LOG_DIR@/backup.log
+StandardError=append:@LOG_DIR@/backup.log
 # backup.sh lowers its own CPU and I/O priority (BACKUP_NICE, idle I/O class).
 TimeoutStartSec=6h
