@@ -1,6 +1,6 @@
 # First installation on a server (runbook)
 
-> Applies to: v0.7.0 · Last reviewed: 2026-12-17
+> Applies to: v0.7.0 · Last reviewed: 2026-12-18
 
 From an empty virtual machine to a monitored installation with backups, step by step. Each step is marked **[human]** (a decision, a secret or a check only a person can do) or **[script]** (a command of this repository does the work; the person starts it and reads the result). Details of every setting are in [deployment-operations.md](deployment-operations.md); this page gives the order. Names in angle brackets are placeholders: no real host names, addresses or passwords belong in this repository.
 
@@ -39,7 +39,7 @@ Only an administrator with `sudo` runs the commands below; membership in the `do
 **[human]** The installation directory is a checkout of the public repository **at the tag of the release** (ADR-043; `update.sh` refuses anything else):
 
 ```
-sudo git clone --branch v0.7.0 https://github.com/<owner>/baza-wiedzy.git /srv/baza-wiedzy
+sudo git clone --branch v0.7.0 https://github.com/rabbit099/KnowledgeCenter.git /srv/baza-wiedzy
 cd /srv/baza-wiedzy && git describe --tags              # v0.7.0
 ```
 
@@ -53,7 +53,7 @@ Offline server: unpack `baza-wiedzy-release-0.7.0.tar.gz` of the offline bundle 
 
 **[human]** `sudo cp .env.example .env && sudo chmod 600 .env`, then edit `.env`:
 
-- `APP_VERSION=0.7.0`, `IMAGE_PREFIX=ghcr.io/<owner>/baza-wiedzy`, `PUBLIC_HOSTNAME`, `APP_NAME`.
+- `APP_VERSION=0.7.0`, `IMAGE_PREFIX=ghcr.io/rabbit099/baza-wiedzy`, `PUBLIC_HOSTNAME`, `APP_NAME`.
 - Secrets, each generated anew (never reused, never written anywhere else than `.env` and the password safe): `SECRET_KEY`, `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `REDIS_PASSWORD`, e.g. `openssl rand -base64 36`.
 - `DOCKER_SUBNET`, `BACKEND_SUBNET`, `PROXY_IP` only if the defaults collide with company networks.
 - `BACKUP_DIR` (outside `/srv/baza-wiedzy`), `BACKUP_AGE_RECIPIENTS`, `BACKUP_REMOTE_CMD` (step 10).

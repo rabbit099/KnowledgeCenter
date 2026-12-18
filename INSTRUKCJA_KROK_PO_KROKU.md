@@ -36,7 +36,7 @@ Jeśli pracujesz na komputerze z procesorem ARM (np. Mac z Apple Silicon), a ser
 ```
 mkdir baza-wiedzy && cd baza-wiedzy
 git init -b main
-git remote add origin git@github.com:<twoje-konto>/baza-wiedzy.git
+git remote add origin https://github.com/rabbit099/KnowledgeCenter.git
 ```
 
 Rozpakuj paczkę do tego katalogu tak, żeby `CLAUDE.md` i `docs/` leżały w jego głównym folderze. Potem:

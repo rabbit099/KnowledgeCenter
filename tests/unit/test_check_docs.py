@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 import check_docs
 
 EN_HEADER = "> Applies to: v1 · Last reviewed: 2026-01-01"
@@ -93,3 +95,26 @@ def test_directory_without_init_is_not_a_module(tmp_path: Path) -> None:
 def test_repository_modules_are_documented() -> None:
     repo = Path(check_docs.__file__).resolve().parent.parent
     assert check_docs.check(repo / "docs", repo / "src" / "baza_wiedzy" / "modules") == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "git clone https://github.com/<owner>/KnowledgeCenter.git",
+        "IMAGE_PREFIX=ghcr.io/<właściciel>/baza-wiedzy",
+        "git clone https://github.com/rabbit099/baza-wiedzy.git",
+        "git clone git@github.com:rabbit099/baza-wiedzy",
+    ],
+)
+def test_owner_placeholders_and_wrong_addresses_are_found(tmp_path: Path, line: str) -> None:
+    docs = make_docs(tmp_path)
+    write(docs / "pl" / "a.md", PL_HEADER, f"## A\n\n### B\n{line}\n")
+    problems = check_docs.check(docs)
+    assert problems and all(p.startswith("pl/a.md:8: ") for p in problems)
+
+
+def test_the_real_address_and_the_installation_directory_pass(tmp_path: Path) -> None:
+    docs = make_docs(tmp_path)
+    line = f"git clone {check_docs.REPOSITORY} /srv/baza-wiedzy (ghcr.io/rabbit099/baza-wiedzy-app)"
+    write(docs / "en" / "a.md", EN_HEADER, f"## A\n\n### B\n{line}\n")
+    assert check_docs.check(docs) == []

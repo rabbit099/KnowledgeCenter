@@ -1,6 +1,6 @@
 # Pierwsza instalacja na serwerze (runbook)
 
-> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-17
+> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-18
 
 Od pustej maszyny wirtualnej do monitorowanej instalacji z kopiami, krok po kroku. Każdy krok jest oznaczony **[człowiek]** (decyzja, sekret albo sprawdzenie, które może wykonać tylko osoba) albo **[skrypt]** (pracę wykonuje polecenie z tego repozytorium; osoba je uruchamia i czyta wynik). Szczegóły każdego ustawienia są w [deployment-operations.md](deployment-operations.md); ta strona podaje kolejność. Nazwy w nawiasach ostrych to symbole zastępcze: prawdziwe nazwy hostów, adresy i hasła nie mają miejsca w tym repozytorium.
 
@@ -39,7 +39,7 @@ Polecenia poniżej uruchamia tylko administrator z `sudo`; członkostwo w grupie
 **[człowiek]** Katalog instalacji to checkout publicznego repozytorium **na tagu wydania** (ADR-043; `update.sh` odmawia czegokolwiek innego):
 
 ```
-sudo git clone --branch v0.7.0 https://github.com/<właściciel>/baza-wiedzy.git /srv/baza-wiedzy
+sudo git clone --branch v0.7.0 https://github.com/rabbit099/KnowledgeCenter.git /srv/baza-wiedzy
 cd /srv/baza-wiedzy && git describe --tags              # v0.7.0
 ```
 
@@ -53,7 +53,7 @@ Serwer offline: zamiast tego rozpakuj `baza-wiedzy-release-0.7.0.tar.gz` z paczk
 
 **[człowiek]** `sudo cp .env.example .env && sudo chmod 600 .env`, potem edytuj `.env`:
 
-- `APP_VERSION=0.7.0`, `IMAGE_PREFIX=ghcr.io/<właściciel>/baza-wiedzy`, `PUBLIC_HOSTNAME`, `APP_NAME`.
+- `APP_VERSION=0.7.0`, `IMAGE_PREFIX=ghcr.io/rabbit099/baza-wiedzy`, `PUBLIC_HOSTNAME`, `APP_NAME`.
 - Sekrety, każdy wygenerowany od nowa (nigdy powtórnie używany, nigdzie niezapisany poza `.env` i sejfem haseł): `SECRET_KEY`, `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `REDIS_PASSWORD`, np. `openssl rand -base64 36`.
 - `DOCKER_SUBNET`, `BACKEND_SUBNET`, `PROXY_IP` tylko wtedy, gdy wartości domyślne kolidują z sieciami firmy.
 - `BACKUP_DIR` (poza `/srv/baza-wiedzy`), `BACKUP_AGE_RECIPIENTS`, `BACKUP_REMOTE_CMD` (krok 10).

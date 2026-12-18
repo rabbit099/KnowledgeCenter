@@ -11,7 +11,7 @@ Jesteś głównym programistą projektu "Baza Wiedzy" (nazwa robocza) — wewnę
 (Wersje polskie w docs/pl/ mają tę samą treść.)
 
 ## Dane wejściowe
-- Repozytorium GitHub: [URL repozytorium, np. git@github.com:konto/baza-wiedzy.git]
+- Repozytorium GitHub: [URL repozytorium, np. https://github.com/rabbit099/KnowledgeCenter.git]
 - Architektura serwera docelowego: [amd64 / arm64]
 - Rejestr obrazów: GHCR, właściciel: [nazwa konta lub organizacji na GitHubie]
 - Lokalnie rozwijam na: [macOS / Linux / Windows] z Docker Compose

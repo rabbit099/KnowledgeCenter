@@ -44,7 +44,7 @@ All settings are environment variables in `.env`; `.env.example` in the reposito
 | `LOGIN_WINDOW_MINUTES`, `LOGIN_LOCKOUT_MINUTES`, `LOGIN_MAX_FAILURES_ACCOUNT`, `LOGIN_MAX_FAILURES_ACCOUNT_IP`, `LOGIN_MAX_FAILURES_IP` | Failed-login limits ([auth-and-permissions.md](auth-and-permissions.md)) |
 | `DOCKER_SUBNET`, `PROXY_IP` | Fixed Docker network of the stack (default `172.30.70.0/24`) and the proxy's address inside it (`172.30.70.10`); the app trusts `X-Forwarded-For` only from `PROXY_IP` |
 | `HTTP_PORT`, `HTTPS_PORT` | Host ports of the proxy (default 80, 443) |
-| `IMAGE_PREFIX` | Registry and name prefix of the images, for example `ghcr.io/<owner>/baza-wiedzy` |
+| `IMAGE_PREFIX` | Registry and name prefix of the images, for example `ghcr.io/rabbit099/baza-wiedzy` |
 | `BACKEND_SUBNET` | Internal network of `app`, `worker`, `ocr-worker`, `db`, `redis` without internet access (default `172.30.72.0/24`; change it if it collides with a company network, ADR-024) |
 | `ACME_EMAIL`, `MAX_REQUEST_MB` | Let's Encrypt contact (`TLS_MODE=acme`); largest request body accepted by the proxy in MiB, like the application's limits (default 501, keep it `UPLOAD_MAX_TOTAL_MB` + 1; a request announcing more in `Content-Length` gets the proxy's page "Za duże żądanie" (413) at once, before the application, a body without `Content-Length` when it passes the limit; a smaller value lowers the total the application accepts to `MAX_REQUEST_MB` − 1, a value not above `MAX_UPLOAD_MB` stops the application at start) |
 | `MAX_UPLOAD_MB`, `STORAGE_DIR` | Largest uploaded file (default 50 MB); storage volume path in the containers (default `/data/storage`) |
@@ -110,7 +110,7 @@ The complete runbook, from an empty VM to a monitored installation with backups 
 
 - Versioning: SemVer. A Git tag `vX.Y.Z` on `main` triggers `.github/workflows/release.yml`. First release: `v0.1.0` (2026-11-12).
 - Before tagging: set `version = "X.Y.Z"` in `pyproject.toml` (the application reads its version from there), move `[Unreleased]` in both changelogs under `## [X.Y.Z] - YYYY-MM-DD`, add a new empty `[Unreleased]`, commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`. Check locally first: `uv run python scripts/check_release.py vX.Y.Z` must print `Release vX.Y.Z matches pyproject.toml and both changelogs.`
-- The workflow (1) refuses the release if the tagged commit is not on `main` (`git merge-base --is-ancestor`; tag the commit of `main` after the release PR is merged, not a commit of a feature branch), if the tag differs from `pyproject.toml` or if a changelog has no `## [X.Y.Z]` section, (2) runs the complete CI (including the smoke test) and the restore and update tests (`make restore-test`, ADR-042; `make update-test`, ADR-043), (3) builds and pushes four images for `linux/amd64`: `ghcr.io/<owner>/baza-wiedzy-app`, `-worker`, `-db`, `-proxy`, all tagged `X.Y.Z` (no `latest`). Each image carries the labels `org.opencontainers.image.version`, `.revision` (the commit SHA), `.source` and `.created`. The run summary lists every image with its digest; record them in the release notes.
+- The workflow (1) refuses the release if the tagged commit is not on `main` (`git merge-base --is-ancestor`; tag the commit of `main` after the release PR is merged, not a commit of a feature branch), if the tag differs from `pyproject.toml` or if a changelog has no `## [X.Y.Z]` section, (2) runs the complete CI (including the smoke test) and the restore and update tests (`make restore-test`, ADR-042; `make update-test`, ADR-043), (3) builds and pushes four images for `linux/amd64`: `ghcr.io/rabbit099/baza-wiedzy-app`, `-worker`, `-db`, `-proxy`, all tagged `X.Y.Z` (no `latest`). Each image carries the labels `org.opencontainers.image.version`, `.revision` (the commit SHA), `.source` and `.created`. The run summary lists every image with its digest; record them in the release notes.
 - Check what a server runs: `docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' <image>`.
 - Workflow security: actions are pinned to commit SHAs; the default token is read-only (`contents: read`), only the publish job of `release.yml` gets `packages: write`; CI uses no secrets, so pull requests from forks have nothing to leak.
 
@@ -177,17 +177,17 @@ On a machine with internet access and `docker login ghcr.io` (token with `read:p
 
 ```
 git checkout v1.2.0
-./scripts/offline_bundle.sh 1.2.0 ghcr.io/<owner>/baza-wiedzy /tmp/bundle
+./scripts/offline_bundle.sh 1.2.0 ghcr.io/rabbit099/baza-wiedzy /tmp/bundle
 ```
 
 The script takes the image list from `docker-compose.yml` (with the `antivirus` profile; `worker` and `ocr-worker` share one image, listed once), pulls everything for `linux/amd64` and saves it into one file. For version `X.Y.Z` the bundle contains **all** images the server needs:
 
 | Image | Reference |
 |---|---|
-| app | `ghcr.io/<owner>/baza-wiedzy-app:X.Y.Z` (digest in the release summary) |
-| worker | `ghcr.io/<owner>/baza-wiedzy-worker:X.Y.Z` |
-| db | `ghcr.io/<owner>/baza-wiedzy-db:X.Y.Z` |
-| proxy | `ghcr.io/<owner>/baza-wiedzy-proxy:X.Y.Z` |
+| app | `ghcr.io/rabbit099/baza-wiedzy-app:X.Y.Z` (digest in the release summary) |
+| worker | `ghcr.io/rabbit099/baza-wiedzy-worker:X.Y.Z` |
+| db | `ghcr.io/rabbit099/baza-wiedzy-db:X.Y.Z` |
+| proxy | `ghcr.io/rabbit099/baza-wiedzy-proxy:X.Y.Z` |
 | redis | `redis:8.10.3-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3` |
 | clamav (optional profile) | `clamav/clamav:1.5.4@sha256:7054e3f34308c384ea43cd786ea17abf899bd44af40af9f1b099853d7a5c214e` |
 
