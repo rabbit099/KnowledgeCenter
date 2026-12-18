@@ -1,10 +1,53 @@
 # Dziennik zmian
 
-> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
+> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-18
 
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/). Wersjonowanie: [SemVer](https://semver.org/lang/pl/).
 
 ## [Unreleased]
+
+## [0.7.0] - 2026-12-18
+
+Faza 6a, utrzymanie: szyfrowane kopie i odtwarzanie, aktualizacje i wycofania ze sprawdzeniami, harmonogram, rotacja logów, monitoring w Zabbixie, runbook pierwszej instalacji. Bez migracji, bez reindeksacji (zobacz Uwagi do aktualizacji).
+
+### Dodano
+- **Kopie zapasowe** (Faza 6 etap A, ADR-041): `scripts/backup.sh` wykonuje zaszyfrowaną kopię działającego systemu — `pg_dump` bazy i oryginały dokładnie tych wersji, które są w tym dumpie, oraz wstrzymane wgrania, strumieniowo przez age dla dwóch odbiorców (klucz administratora i zapasowy; klucze prywatne nigdy nie leżą na serwerze), z `manifest.json` (wersja aplikacji, rewizje schematu, obraz db, liczby), `SHA256SUMS` i weryfikacją, zanim kopia stanie się ostateczna. `--dry-run` (tylko plan), `verify <katalog> [--identity <klucz>]`, `prune [--dry-run]` (najnowsza z każdego z 7 dni, 4 tygodni, 6 miesięcy), `status [--age-seconds]` i `BACKUP_DIR/status.json` dla monitoringu, hak kopii zdalnej (`BACKUP_REMOTE_CMD`, zalecany rsync po SSH), sprawdzenie miejsca na dysku, blokada i kody wyjścia 0–7 (7: dwa razy niespójna, gdy wersje są usuwane w trakcie kopii i jej automatycznej drugiej próby); nieudane albo przerwane uruchomienie nigdy nie rusza istniejącej kopii. Nowe ustawienia `BACKUP_*` w `.env.example`. Wymaga `age` na serwerze (`apt-get install age`). Odtwarzanie ręczne do czasu `restore.sh` (etap B): deployment-operations.md, Odtwarzanie.
+- `make lint-shell` (shellcheck z przypiętego obrazu actionlint, część `make lint`); `make smoke` wykonuje, weryfikuje i sprawdza kopię swoich syntetycznych danych, także błędne dane wejściowe i brak nazw plików w wyjściu (wymaga `age`).
+- **Odtwarzanie** (Faza 6 etap B, ADR-042): `scripts/restore.sh` odtwarza kopię na pustą instalację (nową maszynę albo osobny projekt Compose): weryfikacja, baza, pliki, migracje, hamulec dla brakujących plików, ponowne usunięcie plików usuniętych przed kopią, uzgodnienie pracy, która była tylko w kolejce Redis (czekające i przerwane przetwarzanie i OCR, odświeżenia indeksu, podglądy stron), `/ready` i liczby wobec manifestu. Odmawia przy celu z danymi (kod 8, `--force-overwrite` dla zatrzymanego), zawsze przy działającym celu z danymi (kod 9) i przy kopii z innego wydania (kod 10: schemat albo obraz db); `--dry-run` pokazuje plan. Runbook dla pustej maszyny i zmierzone RTO w deployment-operations.md.
+- `make restore-test`: kopia i odtworzenie syntetycznej instalacji do drugiego projektu z porównaniem wyników wyszukiwania (trzy role), wersji, kategorii, podglądów, tekstu i audytu; w CI przy każdym tagu (obrazy są publikowane dopiero po jego przejściu) i przy zmianach skryptów, plików Docker i Compose. `make perf-backup N=20000` (ręcznie) mierzy kopię i odtworzenie na syntetycznym korpusie.
+- CLI: `baza-wiedzy schema-compare`, `storage-cleanup --dry-run` (liczy też wersje bez pliku oryginału), `reprocess --after-restore`.
+- **Aktualizacje i wycofania** (Faza 6 etap C, ADR-043): `scripts/update.sh <wersja>` najpierw wszystko sprawdza (blokada, `.env` wobec `.env.example` wydania po nazwach, `docker compose config`, dysk, obrazy pobrane lub wczytane, zanim cokolwiek zostanie zatrzymane, schemat), wymaga kopii młodszej niż 24 godziny (`--backup` ją wykonuje), zatrzymuje workery, migruje, uruchamia nowe wydanie, czeka na `/ready` 5 × ok i sprawdza stronę logowania, wyszukiwanie próbne i `search-check`; `--dry-run`; kody wyjścia 0–16 z opisem, co zrobić; `logs/update.log`. `scripts/rollback.sh [<wersja>]` wraca do poprzedniego wydania na nowszym schemacie (odmowa po migracji contract), potem uzgadnia indeks wyszukiwania i podglądy. Zmierzona przerwa około 10 s.
+- Jedna blokada operacji na projekt Compose dla kopii, odtwarzania, aktualizacji i wycofania (`scripts/lib/ops.sh`).
+- `make update-test` (także w CI): poprzednie wydanie wypełnione przez własny kod, zaktualizowane, wycofane i ponownie zaktualizowane, z porównaniem danych, wyszukiwań, wersji i podglądów; `make perf-update N=20000` (ręcznie).
+- CLI: `baza-wiedzy rollback-check`, `baza-wiedzy search-probe`; `backup.sh status --latest`.
+- `update.sh` odmawia (kod 18) działania z plików, które nie są dokładnie wydaniem docelowym: checkout git nie na tagu `vX.Y.Z` albo z lokalnymi zmianami (poza `.env` i `logs/`), albo pliki wydania offline różne od ich `RELEASE.sha256`. Paczka offline zawiera teraz także pliki wydania (`baza-wiedzy-release-X.Y.Z.tar.gz`; `offline_bundle.sh --files-only`).
+- **Harmonogram** (Faza 6 etap E, ADR-044): `sudo scripts/install_schedule.sh` instaluje timery systemd dla nocnej kopii (02:15), cotygodniowego sprzątania magazynu (`scripts/storage_cleanup.sh`, pod blokadą operacji) i metryk co 5 minut, opcjonalnie comiesięcznego testu odtwarzania; `--dry-run`, `--uninstall`, jednostki sprawdzane przez `systemd-analyze`; pory w `.env` (`SCHEDULE_*`); `scripts/systemd/cron.example` jako alternatywa z cronem.
+- **Rotacja logów**: reguła logrotate dla `logs/*.log` (instalowana z harmonogramem); limity logów Dockera każdej usługi są teraz testowane.
+- **Monitoring w Zabbixie**: `scripts/monitor.sh collect` zapisuje `logs/metrics.json` (gotowość, długości kolejek `ingestion`, `ocr`, `preview`, `search`, wolne miejsce, rozmiary, wiek kopii i testu odtwarzania; tylko liczby), `monitor.sh get <klucz>` dla `UserParameter`; udokumentowane pozycje, progi i sprawdzenie HTTP `/ready`.
+- **Okresowy test odtwarzania** (opcjonalny): `scripts/restore_drill.sh` odtwarza najnowszą kopię do osobnego projektu `<projekt>-drill`, sprawdza ją i usuwa (ochrona nazwy, tylko lokalne porty, własne podsieci, osobny klucz testu); wykonuje go też `make restore-test`.
+- **Runbook pierwszej instalacji** (`installation.md`, EN/PL): od pustej VM do monitorowanej instalacji, każdy krok oznaczony człowiek albo skrypt, z listą kontrolną.
+
+### Zmieniono
+- Dokumentacja kopii: okno nocne jako zmierzone zalecenie (p95 wyszukiwania 479 ms bez kopii i 579 ms w jej trakcie na 20 000 syntetycznych dokumentów, cztery osoby szukające jednocześnie).
+- `backup.sh` zgłasza nieoczekiwany błąd z numerem wiersza, a przy nieudanym dumpie pierwsze wiersze komunikatu PostgreSQL; nie kończy się już błędem przy bazie bez plików albo bez wstrzymanych duplikatów ani przy dużej bazie (strumień czytający klucze plików przestawał czytać za wcześnie); `backup.sh verify --identity` z tego samego powodu nie zawodzi już przy dużym dumpie, a `restore.sh` też doczytuje dump do końca. `make smoke` wykonuje kopię 30 000 dodatkowych wersji z jednobajtowymi plikami, żeby taki błąd wychodził w CI.
+- `baza-wiedzy previews --missing` renderuje też ponownie podglądy oznaczone jako gotowe, których plików brakuje (po odtworzeniu: kopie pomijają podglądy).
+- Dependabot: wpis `uv` też ma 14-dniową karencję (ADR-035), teraz sprawdzaną testem dla każdego wpisu.
+- Kod wyjścia 5 `backup.sh` i `restore.sh` oznacza też „trwa odtwarzanie, aktualizacja lub wycofanie tego samego projektu” (wspólna blokada); `restore.sh` i `backup.sh` rozwiązują ścieżki względne pliku Compose względem katalogu instalacji.
+- Układ na serwerze nie pokazuje już `backups/` wewnątrz katalogu instalacji (`BACKUP_DIR` musi być poza nim); `logs/` zawiera `update.log`, `update.previous` i `releases/`.
+
+### Usunięto
+- Opisany wcześniej `env.backup` (kopia `.env` w każdej kopii): sekrety są teraz przechowywane osobno (deployment-operations.md, Backup).
+
+### Migracje
+- Brak migracji. Głowy bez zmian od 0.6.0: `core_0003`, `documents_0010`, `ingestion_0002`, `search_0003`. Reindeksacja niepotrzebna.
+
+### Uwagi do aktualizacji
+- **Przed aktualizacją** (jednorazowo): `sudo apt-get install -y age logrotate`; utwórz dwie pary kluczy age na komputerze administratora i umieść klucze publiczne na serwerze (deployment-operations.md, Backup, „Klucze i szyfrowanie”); dopisz do `.env` wiersze `BACKUP_*` z `.env.example` wydania (`BACKUP_DIR` poza katalogiem instalacji). `update.sh` wypisuje każdą brakującą zmienną z nazwy i kończy się kodem 11, dopóki ich nie ma.
+- **Katalog instalacji staje się checkoutem git na tagu wydania** (ADR-043; `update.sh` odmawia czegokolwiek innego kodem 18). Jeśli 0.6.0 zainstalowano przez skopiowanie plików: `sudo git clone --branch v0.7.0 https://github.com/rabbit099/KnowledgeCenter.git /srv/baza-wiedzy.new`, skopiuj do niego `.env`, `secrets/` (i `logs/`, jeśli jest) z zachowaniem właścicieli i uprawnień (`cp -a`), potem zamień katalogi (`mv /srv/baza-wiedzy /srv/baza-wiedzy.0.6.0 && mv /srv/baza-wiedzy.new /srv/baza-wiedzy`). Dane są w wolumenach Dockera projektu `baza-wiedzy` i to ich nie dotyczy. Serwery offline: pliki wydania z paczki (deployment-operations.md, Serwer offline).
+- **Sama aktualizacja**, z checkoutu v0.7.0: `scripts/update.sh 0.7.0 --dry-run`, potem `scripts/update.sh 0.7.0 --backup` (pierwsza kopia powstaje, zanim cokolwiek zostanie zatrzymane; oczekiwany koniec: `updated 0.6.0 -> 0.7.0 in N s (unavailable about N s); login page, search probe and search-check OK`; około 10 s bez usługi). Pomiary na danych syntetycznych: deployment-operations.md, Aktualizacja.
+- **Po aktualizacji**: `sudo scripts/install_schedule.sh` (timery i rotacja logów; usuń wiersz crona, jeśli dodano go ręcznie dla kopii), pozycje Zabbixa (deployment-operations.md, Monitoring, Zabbix) i jeden test odtwarzania (`scripts/restore_drill.sh` z kluczem testu albo odtworzenie na pustej maszynie).
+- **Kopie wykonane, gdy działa 0.6.0** (także ta sprzed tej aktualizacji) odtwarza się skryptami 0.7.0: `APP_VERSION=0.6.0` w pliku env celu; `restore.sh` sam wykonuje kroki, do których 0.6.0 nie ma poleceń. Okresowy test odtwarzania uruchamia wydanie kopii, także zaraz po aktualizacji.
+- **Wycofanie do 0.6.0** działa (`scripts/rollback.sh`; bez zmiany schematu pomiędzy); skrypty 0.7.0 nadal służą do kopii. Zachowaj obrazy 0.6.0, dopóki istnieją kopie wykonane z nim (ADR-042).
 
 ## [0.6.0] - 2026-12-16
 

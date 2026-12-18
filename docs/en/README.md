@@ -1,6 +1,6 @@
 # Baza Wiedzy — Documentation (English)
 
-> Applies to: v0.6.0 · Last reviewed: 2026-12-16
+> Applies to: v0.7.0 · Last reviewed: 2026-12-18
 
 Baza Wiedzy ("Knowledge Base", working name) is an internal web application. People upload documents (PDF, DOCX, DOC, TXT, EML, MSG); the system reads their text (OCR for scans) and finds documents containing a typed phrase. It runs in Docker on a Linux server.
 
@@ -16,7 +16,8 @@ Polish version of this documentation: [`../pl/`](../pl/README.md).
 | [user-guide.md](user-guide.md) | Search for users and administrators: syntax, inflection, numbers and codes, limits, visibility, privacy, operator commands |
 | [ingestion-and-ocr.md](ingestion-and-ocr.md) | Upload pipeline, text extraction per format, OCR |
 | [auth-and-permissions.md](auth-and-permissions.md) | Active Directory login, roles, permission catalog, audit |
-| [deployment-operations.md](deployment-operations.md) | Installation, configuration, updates, rollback, backup, monitoring |
+| [installation.md](installation.md) | First installation on a server, step by step (runbook with a checklist) |
+| [deployment-operations.md](deployment-operations.md) | Configuration, updates, rollback, backup, restore, schedule, monitoring (Zabbix), troubleshooting |
 | [modules/documents.md](modules/documents.md), [modules/ingestion.md](modules/ingestion.md), [modules/search.md](modules/search.md) | Per module: scope, dependencies, permissions, tables, events, extension points |
 | [decisions.md](decisions.md) | Decision log (ADR), assumptions and open questions |
 | [changelog.md](changelog.md) | What changed in each version |
@@ -79,13 +80,15 @@ Tick items when they are finished and documented.
 - [x] Duplicate handling and permanent deletion of versions and documents (stage C, ADR-038)
 
 ### Phase 6 — Operations
-- [ ] Release workflow (tags → GHCR)
-- [ ] `update.sh`, `rollback.sh`
-- [ ] `backup.sh`, `restore.sh`, restore test procedure
-- [ ] `update.sh`, `backup.sh`, `restore.sh` cover `ocr-worker` (stopped during migrations and restore) and `/data/storage/.batches/` (in the files backup), as described in deployment-operations.md since 0.5.0
-- [ ] `update.sh` recreates `worker` (and `ocr-worker`) together with `app`, so that `/ready` does not report `no heartbeat for queue preview` (or `search`) after an update with a new worker command (0.6.0)
+- [x] Release workflow (tags → GHCR)
+- [x] `update.sh`, `rollback.sh`
+- [x] `backup.sh`, `restore.sh`, restore test procedure
+- [x] `update.sh`, `backup.sh`, `restore.sh` cover `ocr-worker` (stopped during migrations and restore) and `/data/storage/.batches/` (in the files backup), as described in deployment-operations.md since 0.5.0
+- [x] `update.sh` recreates `worker` (and `ocr-worker`) together with `app`, so that `/ready` does not report `no heartbeat for queue preview` (or `search`) after an update with a new worker command (0.6.0)
 - [ ] Import of older documents: run with `PREVIEW_AUTO=false`, then fill in the previews with `baza-wiedzy previews --missing` (ADR-039)
-- [ ] Operator guide complete
+- [x] Operator guide complete
+- [ ] Backlog: a maintenance page from Caddy during the restart of an update (about 9 s; ADR-043)
+- [ ] With release 0.8.0 (the first real migration after v0.6.0): `make update-test` covers the update 0.7.x → 0.8.0 with that migration (ADR-043)
 
 ### Phase 7 — Hardening and acceptance
 - [ ] Security review against `CLAUDE.md` section 8
@@ -102,4 +105,5 @@ Tick items when they are finished and documented.
 - [ ] Evaluate (backlog): typo correction in the text (vocabulary from `ts_stat` + trigrams); failed versions findable by title (a dictionary without diacritics was evaluated and rejected, ADR-028)
 - [ ] Spike (backlog): PDF with a text layer without Ghostscript (a searchable PDF as a derived file, deferred in ADR-040; ADR-031 keeps text only; Ghostscript, AGPL, comes back only by the owner's decision)
 - [ ] Search under concurrency: fewer relations per statement or PostgreSQL 18, if more than ~10 searches/s are needed (ADR-028); memory settings before 100,000 documents
+- [ ] Backlog: a performance baseline on the target server (4 vCPU) during the pilot, before real documents are loaded; compare with the laptop figures only as a trend
 - [ ] Delete or shorten old proxy logs from before 0.4.0 if they may contain CSRF tokens (changelog 0.4.0, Security)

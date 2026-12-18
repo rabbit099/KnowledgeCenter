@@ -38,6 +38,10 @@ HTTP_PORT="${SMOKE_HTTP_PORT:-18080}"
 PROJECT="baza-wiedzy-smoke"
 SKIP_BUILD="${SMOKE_SKIP_BUILD:-0}"
 
+for tool in age age-keygen flock; do  # the backup step (ADR-041)
+    command -v "$tool" >/dev/null 2>&1 || { echo "$tool is not installed (Debian/Ubuntu: apt-get install age util-linux)."; exit 1; }
+done
+
 secret() { python3 -c 'import secrets; print(secrets.token_urlsafe(24))'; }
 
 if [ "$SKIP_BUILD" != "1" ]; then
@@ -76,7 +80,7 @@ ENV
 
 compose() { docker compose -p "$PROJECT" -f docker-compose.yml --env-file "$ENV_FILE" "$@"; }
 
-# shellcheck disable=SC2317  # invoked through trap
+# shellcheck disable=SC2317,SC2329  # invoked through trap
 cleanup() {
     status=$?
     if [ "$status" -ne 0 ]; then
@@ -84,6 +88,7 @@ cleanup() {
         compose ps -a || true
         compose logs --no-color --tail 50 || true
     fi
+    [ -z "${BK_WORK:-}" ] || rm -rf "$BK_WORK"  # synthetic backup keys and backups
     if [ "${SMOKE_KEEP:-0}" = "1" ] && [ "$status" -eq 0 ]; then
         echo "==> SMOKE_KEEP=1: the stack keeps running for inspection. Remove it with:"
         echo "    docker compose -p $PROJECT -f docker-compose.yml --env-file $ENV_FILE down -v && rm -f $ENV_FILE"
@@ -240,7 +245,7 @@ upload_and_wait() {  # upload_and_wait <file> <name> <content type>
     for _ in $(seq 60); do
         fragment="$(curl -sk -c "$JAR" -b "$JAR" -H "HX-Request: true" "$BASE$doc_path/status")"
         case "$fragment" in
-            *badge-done*) processed=done; break ;;
+            *badge-done*) processed="done"; break ;;
             *badge-failed*) processed=failed; break ;;
         esac
         sleep 2
@@ -389,7 +394,7 @@ expect "Uruchom OCR" 303 "$(status -X POST "$BASE/ingestion/versions/$HOLD_VERSI
 processed=""
 for _ in $(seq 60); do
     case "$(curl -sk -c "$JAR" -b "$JAR" -H "HX-Request: true" "$BASE$HOLD_DOC/status")" in
-        *badge-done*) processed=done; break ;;
+        *badge-done*) processed="done"; break ;;
     esac
     sleep 2
 done
@@ -641,8 +646,239 @@ compose logs --no-color proxy 2>&1 | grep '/documents?\[removed\]' >/dev/null \
     || { echo "FAILED: the proxy access log does not show the filtered request"; exit 1; }
 echo "    proxy, app, worker, ocr-worker, db logs: no search phrase; proxy log: no file name, no CSRF token"
 
+echo "==> Backup (ADR-041): encrypted dump and originals, verification, status.json, remote hook, failures"
+# Synthetic keys and directories outside the repository, removed by cleanup().
+BK_WORK="$(mktemp -d)"
+mkdir -p "$BK_WORK/keys" "$BK_WORK/remote"
+age-keygen -o "$BK_WORK/keys/admin.key" 2>/dev/null
+age-keygen -o "$BK_WORK/keys/spare.key" 2>/dev/null
+{ age-keygen -y "$BK_WORK/keys/admin.key"; age-keygen -y "$BK_WORK/keys/spare.key"; } > "$BK_WORK/keys/recipients.txt"
+backup() { BACKUP_DIR="$BK_WORK/backups" BACKUP_AGE_RECIPIENTS="$BK_WORK/keys/recipients.txt" \
+    ./scripts/backup.sh "$@" --env-file "$ENV_FILE" --project "$PROJECT"; }
+bk_expect() {  # bk_expect <label> <wanted exit code> <command...>
+    local label="$1" wanted="$2" got=0
+    shift 2
+    "$@" >> "$BK_WORK/output.log" 2>&1 || got=$?
+    [ "$got" = "$wanted" ] || { echo "FAILED: $label: exit $got, expected $wanted"; tail -n 5 "$BK_WORK/output.log"; exit 1; }
+    echo "    $label: exit $got"
+}
+bk_expect "backup --dry-run" 0 backup --dry-run
+[ ! -e "$BK_WORK/backups" ] || { echo "FAILED: --dry-run wrote to BACKUP_DIR"; exit 1; }
+# shellcheck disable=SC2016  # $1 is expanded by the hook's own shell
+BACKUP_REMOTE_CMD='cp -R "$1" "'"$BK_WORK"'/remote/"' bk_expect "backup with a remote copy (local directory)" 0 backup
+BK_DIR="$(find "$BK_WORK/backups" -mindepth 1 -maxdepth 1 -type d -name '2*' | head -n 1)"
+for f in db.dump.age files.tar.age manifest.json SHA256SUMS; do
+    [ -f "$BK_DIR/$f" ] || { echo "FAILED: backup file $f missing"; exit 1; }
+done
+[ "$(stat -c %a "$BK_DIR/db.dump.age")" = 600 ] || { echo "FAILED: backup files are not 0600"; exit 1; }
+cmp -s "$BK_DIR/SHA256SUMS" "$BK_WORK/remote/$(basename "$BK_DIR")/SHA256SUMS" \
+    || { echo "FAILED: the remote copy differs"; exit 1; }
+bk_expect "verify with the spare key (decrypt, pg_restore --list, tar -t)" 0 \
+    backup verify "$BK_DIR" --identity "$BK_WORK/keys/spare.key"
+WANT="$(psql_app "SELECT count(*) FROM doc_versions")"
+GOT="$(sed -n 's/^  "versions": \([0-9]*\),$/\1/p' "$BK_DIR/manifest.json")"
+[ "$WANT" = "$GOT" ] || { echo "FAILED: manifest has $GOT versions, database $WANT"; exit 1; }
+if ! { grep '"last_exit_code": 0,' "$BK_WORK/backups/status.json" >/dev/null \
+        && grep '"remote": "ok",' "$BK_WORK/backups/status.json" >/dev/null; }; then
+    echo "FAILED: status.json does not show a successful run with remote ok"; exit 1
+fi
+AGE_S="$(backup status --age-seconds)"
+[ "$AGE_S" -lt 300 ] || { echo "FAILED: status --age-seconds = $AGE_S"; exit 1; }
+cp -R "$BK_DIR" "$BK_WORK/tampered"
+printf 'x' >> "$BK_WORK/tampered/files.tar.age"
+bk_expect "verify of a changed backup" 4 backup verify "$BK_WORK/tampered"
+bk_expect "invalid input: unknown option" 2 backup --no-such-option
+printf '%s\n' "$(head -n 1 "$BK_WORK/keys/recipients.txt")" > "$BK_WORK/keys/one.txt"
+bk_expect "invalid input: only one recipient" 2 env BACKUP_AGE_RECIPIENTS="$BK_WORK/keys/one.txt" \
+    ./scripts/backup.sh --env-file "$ENV_FILE" --project "$PROJECT"
+bk_expect "invalid input: BACKUP_DIR inside the project" 2 env BACKUP_DIR="$PWD/backups" \
+    ./scripts/backup.sh --env-file "$ENV_FILE" --project "$PROJECT"
+( exec 8>"$BK_WORK/backups/.lock"; flock 8; sleep 15 ) &
+LOCK_PID=$!
+sleep 1
+bk_expect "a second backup while one runs" 5 backup
+kill "$LOCK_PID" 2>/dev/null || true; wait "$LOCK_PID" 2>/dev/null || true
+sleep 1  # a new backup directory needs a new second
+BACKUP_REMOTE_CMD=false bk_expect "remote copy fails (backup kept, exit 3)" 3 backup
+grep '"remote": "failed",' "$BK_WORK/backups/status.json" >/dev/null \
+    || { echo "FAILED: status.json does not show the failed remote copy"; exit 1; }
+# Existing backups (name and checksums): no failed or interrupted run may change them.
+bk_snapshot() { find "$BK_WORK/backups" -mindepth 2 -maxdepth 2 -path '*/2*/SHA256SUMS' -printf '%h\n' \
+    | sort | while IFS= read -r d; do printf '%s %s\n' "$(basename "$d")" "$(sha256sum < "$d/SHA256SUMS")"; done; }
+# A version deleted while a backup runs (after the dump, before the archive): a test double of
+# tar in the app container deletes one with the deletion service right before the real tar.
+# The first attempt is inconsistent and discarded, the automatic second one succeeds.
+compose exec -T -u root app sh -c 'cat > /usr/local/bin/tar && chmod 755 /usr/local/bin/tar' < tests/ops/fake_tar/tar
+compose exec -T -u root app sh -c 'cat > /tmp/delete_one_version.py && chmod 644 /tmp/delete_one_version.py' \
+    < tests/ops/fake_tar/delete_one_version.py
+fake_deletes() { compose exec -T app sh -c "echo $1 > /tmp/fake-tar-deletes"; }
+SAMPLE_V4="$(mktemp)"
+for n in 4 5; do  # with version 1: three versions to delete during backups
+    printf 'Notatka testowa, wersja %s.\n' "$n" > "$SAMPLE_V4"
+    expect "upload version $n (to be deleted during a backup)" 303 "$(status -X POST "$BASE$TXT_DOC/versions" \
+        -F "csrf_token=$(token "$TXT_DOC")" -F "note=smoke" -F "file=@$SAMPLE_V4;filename=v$n.txt;type=text/plain")"
+done
+rm -f "$SAMPLE_V4"
+VERSIONS_BEFORE="$(psql_app "SELECT count(*) FROM doc_versions")"
+sleep 1
+fake_deletes 1
+bk_expect "a version deleted during the backup: discarded, retried once" 0 backup
+grep "retrying once" "$BK_WORK/output.log" >/dev/null \
+    || { echo "FAILED: no automatic second attempt after an inconsistent backup"; exit 1; }
+NEWEST="$(find "$BK_WORK/backups" -mindepth 1 -maxdepth 1 -type d -name '2*' -printf '%f\n' | sort | tail -n 1)"
+GOT="$(sed -n 's/^  "versions": \([0-9]*\),$/\1/p' "$BK_WORK/backups/$NEWEST/manifest.json")"
+[ "$GOT" = $((VERSIONS_BEFORE - 1)) ] \
+    || { echo "FAILED: the retried backup has $GOT versions, expected $((VERSIONS_BEFORE - 1))"; exit 1; }
+bk_expect "verify of the retried backup" 0 backup verify "$BK_WORK/backups/$NEWEST" --identity "$BK_WORK/keys/admin.key"
+# Deleted during both attempts: exit 7, its own status message, nothing else touched.
+BEFORE="$(bk_snapshot)"
+sleep 1
+fake_deletes 2
+bk_expect "versions deleted during both attempts" 7 backup
+if ! { grep '"last_exit_code": 7,' "$BK_WORK/backups/status.json" >/dev/null \
+        && grep '"last_message": "inconsistent: ' "$BK_WORK/backups/status.json" >/dev/null \
+        && grep "\"last_success_dir\": \"$NEWEST\"" "$BK_WORK/backups/status.json" >/dev/null; }; then
+    echo "FAILED: status.json does not show exit 7 (inconsistent) with the last success kept"; exit 1
+fi
+[ "$(bk_snapshot)" = "$BEFORE" ] || { echo "FAILED: an inconsistent run changed the existing backups"; exit 1; }
+# Interrupted (kill -9 of the whole run during the archive): existing backups untouched, the
+# .partial directory is no backup, and the next run of the day replaces the earlier one only
+# after it is complete and verified.
+BEFORE="$(bk_snapshot)"
+compose exec -T app sh -c 'echo 15 > /tmp/fake-tar-sleep'
+sleep 1
+setsid env BACKUP_DIR="$BK_WORK/backups" BACKUP_AGE_RECIPIENTS="$BK_WORK/keys/recipients.txt" \
+    ./scripts/backup.sh --env-file "$ENV_FILE" --project "$PROJECT" >> "$BK_WORK/output.log" 2>&1 &
+RUN_PID=$!
+for _ in $(seq 300); do  # the dump is done once the file list for tar is written
+    [ -z "$(find "$BK_WORK/backups" -maxdepth 2 -path '*/.partial-*/.wanted')" ] || break
+    sleep 0.1
+done
+sleep 1
+kill -KILL -- "-$RUN_PID" 2>/dev/null || true
+wait "$RUN_PID" 2>/dev/null || true
+sleep 2  # the docker exec children end with their pipes
+[ -n "$(find "$BK_WORK/backups" -mindepth 1 -maxdepth 1 -name '.partial-*')" ] \
+    || { echo "FAILED: the interrupted run was not interrupted (no .partial left)"; exit 1; }
+[ "$(bk_snapshot)" = "$BEFORE" ] || { echo "FAILED: an interrupted run changed the existing backups"; exit 1; }
+echo "    interrupted run (kill -9): existing backups unchanged"
+compose exec -T -u root app rm -f /usr/local/bin/tar /tmp/delete_one_version.py /tmp/fake-tar-deletes /tmp/fake-tar-sleep
+sleep 1
+bk_expect "the next run after an interrupted one" 0 backup
+TODAY="$(date -u +%Y-%m-%d)"
+NEWEST="$(find "$BK_WORK/backups" -mindepth 1 -maxdepth 1 -type d -name '2*' -printf '%f\n' | sort | tail -n 1)"
+[ "$(find "$BK_WORK/backups" -mindepth 1 -maxdepth 1 -type d -name "${TODAY}_*" | wc -l)" = 1 ] \
+    || { echo "FAILED: the retention kept more than the newest backup of the day"; exit 1; }
+bk_expect "the backup that replaced the earlier ones of the day" 0 backup verify "$BK_WORK/backups/$NEWEST"
+# Damaged storage: an original of an existing version is gone -> the backup fails.
+GONE="$(psql_app "SELECT storage_key FROM doc_versions ORDER BY id LIMIT 1")"
+compose exec -T app sh -c "rm -f /data/storage/originals/${GONE:0:2}/${GONE:2:2}/$GONE"
+BEFORE="$(bk_snapshot)"
+sleep 1
+bk_expect "an original missing for an existing version" 1 backup
+[ "$(bk_snapshot)" = "$BEFORE" ] || { echo "FAILED: a failed run changed the existing backups"; exit 1; }
+GONE_ID="$(psql_app "SELECT id FROM doc_versions WHERE storage_key = '$GONE'")"
+grep -F "$GONE_ID" "$BK_WORK/output.log" >/dev/null \
+    || { echo "FAILED: the ID of the version without its file is not reported"; exit 1; }
+if ! { grep '"last_exit_code": 1,' "$BK_WORK/backups/status.json" >/dev/null \
+        && grep '"last_success_dir": "2' "$BK_WORK/backups/status.json" >/dev/null; }; then
+    echo "FAILED: status.json lost the last success after a failed run"; exit 1
+fi
+[ "$(find "$BK_WORK/backups" -maxdepth 1 -name '.partial-*' | wc -l)" = 1 ] \
+    || { echo "FAILED: a failed run left a .partial directory (only the killed run's may stay)"; exit 1; }
+# No file name, title or e-mail subject in the output, the manifest or the status file.
+psql_app "SELECT original_filename FROM doc_versions UNION SELECT title FROM doc_documents" > "$BK_WORK/names"
+find "$BK_WORK/backups" "$BK_WORK/remote" -name manifest.json > "$BK_WORK/manifests"
+[ -s "$BK_WORK/manifests" ] || { echo "FAILED: no manifest left to check"; exit 1; }
+while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    case "$PROJECT $PREFIX $VERSION" in
+        *"$name"*) continue ;;  # a synthetic title like "smoke" is part of the project name
+    esac
+    rc=0
+    # shellcheck disable=SC2046  # one path per line, no spaces (mktemp)
+    grep -F -- "$name" "$BK_WORK/output.log" "$BK_WORK/backups/status.json" $(cat "$BK_WORK/manifests") >/dev/null || rc=$?
+    case "$rc" in
+        0) echo "FAILED: a file name or title (synthetic: \"$name\") appears in the backup output, manifest or status"; exit 1 ;;
+        1) ;;
+        *) echo "FAILED: the file name check could not read its files"; exit 1 ;;
+    esac
+done < "$BK_WORK/names"
+echo "    output, manifest and status.json: no file names or titles"
+# A large store without gigabytes (regression, Phase 6 stage B): 30,000 versions with one-byte
+# files and text parts behind them in the dump. pg_restore, which reads the storage keys from
+# the dump stream, stops reading after doc_versions; the data after it (ing_parts, srch_*) used
+# to break tee with SIGPIPE ("database dump failed"), which the small corpus above never shows.
+compose exec -T app sh -c "mkdir -p /data/storage/originals/${GONE:0:2}/${GONE:2:2} && printf x > /data/storage/originals/${GONE:0:2}/${GONE:2:2}/$GONE"
+LARGE=30000
+psql_app "
+WITH d AS (SELECT id, owner_id FROM doc_documents ORDER BY created_at LIMIT 1),
+     v AS (
+        INSERT INTO doc_versions (id, document_id, version_no, kind, original_filename, size_bytes,
+                                  sha256, storage_key, uploaded_by, processing_status)
+        SELECT gen_random_uuid(), d.id, 100000 + g, 'txt', 'syn-' || g || '.txt', 1,
+               md5(g::text) || md5(g::text), replace(gen_random_uuid()::text, '-', ''), d.owner_id, 'done'
+        FROM d, generate_series(1, $LARGE) AS g
+        RETURNING id)
+INSERT INTO ing_parts (version_id, seq, part_type, origin, chunk_no, language, text, char_count)
+SELECT v.id, 1, 'body', '[]'::jsonb, 1, 'pl', t.s, length(t.s)
+FROM v, LATERAL (SELECT string_agg(md5(random()::text), ' ') AS s FROM generate_series(1, 12)) AS t;
+" >/dev/null
+psql_app "SELECT storage_key FROM doc_versions WHERE version_no > 100000" \
+    | compose exec -T app python -c '
+import os, sys
+for key in sys.stdin.read().split():
+    d = f"/data/storage/originals/{key[:2]}/{key[2:4]}"
+    os.makedirs(d, exist_ok=True)
+    with open(f"{d}/{key}", "wb") as f:
+        f.write(b"x")
+'
+TOTAL="$(psql_app "SELECT count(*) FROM doc_versions")"
+sleep 1
+bk_expect "a backup of $LARGE more versions with tiny files and text behind them in the dump" 0 backup
+NEWEST="$(find "$BK_WORK/backups" -mindepth 1 -maxdepth 1 -type d -name '2*' -printf '%f\n' | sort | tail -n 1)"
+GOT="$(sed -n 's/^  "versions": \([0-9]*\),$/\1/p' "$BK_WORK/backups/$NEWEST/manifest.json")"
+GOT_FILES="$(sed -n 's/^  "files": \([0-9]*\),$/\1/p' "$BK_WORK/backups/$NEWEST/manifest.json")"
+[ "$GOT" = "$TOTAL" ] && [ "$GOT_FILES" = "$TOTAL" ] \
+    || { echo "FAILED: large store: manifest has $GOT versions and $GOT_FILES files, the database $TOTAL"; exit 1; }
+bk_expect "verify of the large backup" 0 backup verify "$BK_WORK/backups/$NEWEST" --identity "$BK_WORK/keys/admin.key"
+echo "    large store: $TOTAL versions and files in the backup"
+
+echo "==> Operations (stage E): monitor.sh collect/get, storage_cleanup.sh, restore_drill.sh guard"
+ops() { BACKUP_DIR="$BK_WORK/backups" MONITOR_FILE="$BK_WORK/metrics.json" RESTORE_DRILL_STATUS="$BK_WORK/drill.json" \
+    BW_LOCK_DIR="$BK_WORK" "$@"; }
+bk_expect "monitor.sh collect (every value readable)" 0 ops ./scripts/monitor.sh collect --env-file "$ENV_FILE" --project "$PROJECT"
+metric() { ops ./scripts/monitor.sh get "$1"; }
+[ "$(metric ready_http)" = 200 ] && [ "$(metric ready_ok_checks)" = 5 ] \
+    || { echo "FAILED: monitor.sh: ready_http $(metric ready_http), ready_ok_checks $(metric ready_ok_checks)"; exit 1; }
+[ "$(metric backup_age_seconds)" -lt 900 ] && [ "$(metric backup_last_exit_code)" = 0 ] \
+    || { echo "FAILED: monitor.sh backup values"; exit 1; }
+[ "$(metric size_originals_bytes)" -gt 0 ] && [ "$(metric queue_ocr_dead)" -ge 0 ] && [ "$(metric restore_drill_age_seconds)" = -1 ] \
+    || { echo "FAILED: monitor.sh sizes, queues or drill"; exit 1; }
+[ "$(stat -c %a "$BK_WORK/metrics.json")" = 644 ] || { echo "FAILED: metrics.json is not 0644"; exit 1; }
+if awk 'NR > 1 && $0 != "}" && $0 !~ /^  "[a-z0-9_]+": -?[0-9]+,?$/ { bad = 1 } END { exit !bad }' "$BK_WORK/metrics.json"; then
+    echo "FAILED: metrics.json holds something else than numbers"; exit 1
+fi
+bk_expect "monitor.sh get of an unknown key" 1 ops ./scripts/monitor.sh get no_such_key
+echo "    metrics: $(ops ./scripts/monitor.sh keys | awk 'END { print NR }') values, /ready $(metric ready_ok_checks)/5, queue ocr waiting $(metric queue_ocr_waiting)"
+bk_expect "storage_cleanup.sh --dry-run" 0 ops ./scripts/storage_cleanup.sh --dry-run --env-file "$ENV_FILE" --project "$PROJECT"
+bk_expect "storage_cleanup.sh" 0 ops ./scripts/storage_cleanup.sh --env-file "$ENV_FILE" --project "$PROJECT"
+( exec 8>>"$BK_WORK/baza-wiedzy-ops-$PROJECT.lock"; flock 8; sleep 15 ) &
+LOCK_PID=$!
+sleep 1
+bk_expect "storage_cleanup.sh during a backup, restore, update or rollback" 5 \
+    ops ./scripts/storage_cleanup.sh --env-file "$ENV_FILE" --project "$PROJECT"
+kill "$LOCK_PID" 2>/dev/null || true; wait "$LOCK_PID" 2>/dev/null || true
+bk_expect "restore_drill.sh named like the installation" 2 \
+    ops env RESTORE_DRILL_PROJECT="$PROJECT" RESTORE_DRILL_IDENTITY="$BK_WORK/keys/admin.key" \
+    ./scripts/restore_drill.sh --env-file "$ENV_FILE" --project "$PROJECT"
+bk_expect "restore_drill.sh --dry-run" 0 ops env RESTORE_DRILL_IDENTITY="$BK_WORK/keys/admin.key" \
+    ./scripts/restore_drill.sh --dry-run --env-file "$ENV_FILE" --project "$PROJECT"
+[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT-drill")" ] \
+    || { echo "FAILED: the drill dry run started containers"; exit 1; }
+
 expect "logout" 303 "$(status -X POST "$BASE/logout" --data-urlencode "csrf_token=$(token /)")"
 expect "admin panel after logout" 303 "$(status "$BASE/admin/users")"
 rm -f "$JAR"
-echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, category filter and facet, hard deletion of a version, PDF preview, no search phrase in logs, logout"
+echo "==> Smoke test passed: /ready 5 x ok, worker healthchecks, network isolation, login, admin panel, TXT, PDF and scan (OCR in ocr-worker; on hold + \"Uruchom OCR\") processed to \"ready\", multi-file form without JavaScript and upload limits, publish, search and download, new version and its publication, category filter and facet, hard deletion of a version, PDF preview, no search phrase in logs, encrypted backup with verification (also of 30,000 versions), metrics, storage cleanup and drill guard, logout"
 exit 0

@@ -78,6 +78,12 @@ def rt(settings: Settings) -> Iterator[runtime.Runtime]:
 
 @pytest.fixture
 def worker(app: FastAPI, rt: runtime.Runtime) -> Iterator[dramatiq.Worker]:
+    # A test that patched `tasks.enqueue` while routes.py was first imported would leave the
+    # stub in the routes for the rest of the session ("Przetwórz ponownie" queues nothing).
+    # Imported here, not at the top: importing it while collecting would hide such a leak.
+    from baza_wiedzy.modules.ingestion import routes as ingestion_routes
+
+    assert vars(ingestion_routes)["enqueue"] is tasks.enqueue, "a test leaked a patched enqueue"
     broker = setup_broker(rt.settings, rt.registry)
     worker = dramatiq.Worker(broker, worker_threads=1, worker_timeout=100)
     worker.start()
@@ -354,6 +360,53 @@ def test_stuck_versions_are_recovered(rt: runtime.Runtime, uploaded: uuid.UUID) 
     version = version_of(rt, uploaded)
     assert version.processing_status == "failed"
     assert version.processing_error == documents_processing.INTERRUPTED
+
+
+def test_after_a_restore_every_interrupted_attempt_is_queued_again(
+    rt: runtime.Runtime, uploaded: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """restore.sh (ADR-041): the jobs were in the Redis of the old machine. A version that was
+    "processing" a minute before the backup is not stale yet for a normal worker start, but
+    nothing will ever finish it; an interrupted OCR is not the document's fault."""
+    ocr_sent: list[int] = []
+    monkeypatch.setattr(startup, "enqueue_ocr", lambda s, count=1: ocr_sent.append(count))
+    recent = datetime.now(UTC) - timedelta(minutes=1)
+    with rt.session_factory.begin() as db:
+        db.execute(
+            update(Version)
+            .where(Version.id == uploaded)
+            .values(
+                processing_status="needs_ocr", ocr_status="running", ocr_started_at=recent,
+                processing_attempts=1,
+            )
+        )  # fmt: skip
+    startup.recover(rt)
+    assert version_of(rt, uploaded).ocr_status == "running"  # a normal start waits
+    result = startup.recover(rt, after_restore=True)
+    version = version_of(rt, uploaded)
+    assert (version.ocr_status, result.ocr_failed) == ("queued", 0) and ocr_sent
+
+    with rt.session_factory.begin() as db:
+        db.execute(
+            update(Version)
+            .where(Version.id == uploaded)
+            .values(processing_status="processing", processing_started_at=recent,
+                    ocr_status="none")
+        )  # fmt: skip
+    SENT.clear()
+    startup.recover(rt)
+    assert version_of(rt, uploaded).processing_status == "processing"
+    assert (str(uploaded), 0) not in SENT
+    for name, value in (
+        ("DATABASE_URL", rt.settings.database_url),
+        ("REDIS_URL", rt.settings.redis_url),
+        ("STORAGE_DIR", rt.settings.storage_dir),
+        ("SECRET_KEY", rt.settings.secret_key),
+    ):
+        monkeypatch.setenv(name, value)
+    assert main(["reprocess", "--after-restore"]) == 0
+    assert version_of(rt, uploaded).processing_status == "pending"
+    assert (str(uploaded), 0) in SENT
 
 
 def test_a_late_result_of_a_superseded_attempt_is_dropped(

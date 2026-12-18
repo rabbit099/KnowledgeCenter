@@ -1,6 +1,6 @@
 # Baza Wiedzy — Dokumentacja (polski)
 
-> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
+> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-18
 
 Baza Wiedzy (nazwa robocza) to wewnętrzna aplikacja webowa. Użytkownicy wgrywają dokumenty (PDF, DOCX, DOC, TXT, EML, MSG), system odczytuje ich tekst (OCR dla skanów) i wyszukuje dokumenty zawierające wpisaną frazę. Działa w Dockerze na serwerze z Linuksem.
 
@@ -16,7 +16,8 @@ Angielska wersja tej dokumentacji: [`../en/`](../en/README.md).
 | [user-guide.md](user-guide.md) | Wyszukiwanie dla użytkowników i administratora: składnia, odmiana, numery i kody, ograniczenia, widoczność, prywatność, polecenia operatora |
 | [ingestion-and-ocr.md](ingestion-and-ocr.md) | Przetwarzanie uploadu, wyciąganie tekstu z każdego formatu, OCR |
 | [auth-and-permissions.md](auth-and-permissions.md) | Logowanie przez Active Directory, role, katalog uprawnień, audyt |
-| [deployment-operations.md](deployment-operations.md) | Instalacja, konfiguracja, aktualizacje, rollback, backup, monitoring |
+| [installation.md](installation.md) | Pierwsza instalacja na serwerze krok po kroku (runbook z listą kontrolną) |
+| [deployment-operations.md](deployment-operations.md) | Konfiguracja, aktualizacje, wycofanie, backup, odtwarzanie, harmonogram, monitoring (Zabbix), rozwiązywanie problemów |
 | [modules/documents.md](modules/documents.md), [modules/ingestion.md](modules/ingestion.md), [modules/search.md](modules/search.md) | Dla każdego modułu: zakres, zależności, uprawnienia, tabele, zdarzenia, punkty rozszerzeń |
 | [decisions.md](decisions.md) | Rejestr decyzji (ADR), założenia i otwarte pytania |
 | [changelog.md](changelog.md) | Co zmieniło się w każdej wersji |
@@ -79,13 +80,15 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 - [x] Obsługa duplikatów i trwałe usuwanie wersji oraz dokumentów (etap C, ADR-038)
 
 ### Faza 6 — Utrzymanie
-- [ ] Workflow wydań (tagi → GHCR)
-- [ ] `update.sh`, `rollback.sh`
-- [ ] `backup.sh`, `restore.sh`, procedura testu odtwarzania
-- [ ] `update.sh`, `backup.sh`, `restore.sh` obejmują `ocr-worker` (zatrzymywany na czas migracji i odtwarzania) i `/data/storage/.batches/` (w kopii plików), jak opisuje deployment-operations.md od 0.5.0
-- [ ] `update.sh` odtwarza `worker` (i `ocr-worker`) razem z `app`, żeby `/ready` nie zgłaszało `no heartbeat for queue preview` (ani `search`) po aktualizacji z nową komendą workera (0.6.0)
+- [x] Workflow wydań (tagi → GHCR)
+- [x] `update.sh`, `rollback.sh`
+- [x] `backup.sh`, `restore.sh`, procedura testu odtwarzania
+- [x] `update.sh`, `backup.sh`, `restore.sh` obejmują `ocr-worker` (zatrzymywany na czas migracji i odtwarzania) i `/data/storage/.batches/` (w kopii plików), jak opisuje deployment-operations.md od 0.5.0
+- [x] `update.sh` odtwarza `worker` (i `ocr-worker`) razem z `app`, żeby `/ready` nie zgłaszało `no heartbeat for queue preview` (ani `search`) po aktualizacji z nową komendą workera (0.6.0)
 - [ ] Import starszych dokumentów: z `PREVIEW_AUTO=false`, potem uzupełnienie podglądów przez `baza-wiedzy previews --missing` (ADR-039)
-- [ ] Kompletny poradnik dla operatora
+- [x] Kompletny poradnik dla operatora
+- [ ] Backlog: strona serwisowa z Caddy na czas restartu przy aktualizacji (około 9 s; ADR-043)
+- [ ] Przy wydaniu 0.8.0 (pierwsza prawdziwa migracja po v0.6.0): `make update-test` obejmuje aktualizację 0.7.x → 0.8.0 z tą migracją (ADR-043)
 
 ### Faza 7 — Utwardzenie i odbiór
 - [ ] Przegląd bezpieczeństwa względem sekcji 8 pliku `CLAUDE.md`
@@ -102,4 +105,5 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 - [ ] Do oceny (backlog): poprawianie literówek w treści (słownik słów z `ts_stat` + trigramy); wersje z błędem przetwarzania znajdowane po tytule (słownik bez polskich znaków oceniony i odrzucony, ADR-028)
 - [ ] Spike (backlog): PDF z warstwą tekstu bez Ghostscriptu (przeszukiwalny PDF jako plik pochodny, odroczony w ADR-040; ADR-031 zachowuje tylko tekst; Ghostscript, AGPL, wraca tylko decyzją właściciela)
 - [ ] Wyszukiwanie przy równoległości: mniej relacji na instrukcję albo PostgreSQL 18, jeśli potrzeba więcej niż ~10 wyszukiwań/s (ADR-028); ustawienia pamięci przed 100 000 dokumentów
+- [ ] Backlog: baza odniesienia wydajności na serwerze docelowym (4 vCPU) podczas pilotażu, przed załadowaniem prawdziwych dokumentów; porównanie z liczbami z laptopa tylko jako trend
 - [ ] Usunąć albo skrócić stare logi proxy sprzed 0.4.0, jeśli mogą zawierać tokeny CSRF (dziennik zmian 0.4.0, Security)

@@ -42,7 +42,12 @@ jobs:
         run: |
           dpkg -s fonts-dejavu-core >/dev/null 2>&1 \
             || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-dejavu-core; }
-      - name: ruff, mypy, import-linter, actionlint (Docker)
+      # age encrypts backups (ADR-041); tests/ops runs scripts/backup.sh with it.
+      - name: age for the backup tests (Ubuntu package)
+        run: |
+          command -v age >/dev/null 2>&1 \
+            || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends age; }
+      - name: ruff, mypy, import-linter, actionlint and shellcheck (Docker)
         run: make lint
       - name: Unit tests
         run: make test
@@ -70,5 +75,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build app, worker, db, proxy; start docker-compose.yml; migrate; /ready 4x ok
+      - name: age for the backup step of the smoke test (Ubuntu package)
+        run: |
+          command -v age >/dev/null 2>&1 \
+            || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends age; }
+      - name: Build images, start docker-compose.yml, migrate, /ready 5x ok, backup and verify
         run: make smoke

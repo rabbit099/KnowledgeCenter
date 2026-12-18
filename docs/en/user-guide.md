@@ -1,6 +1,6 @@
 # User guide — uploading and searching
 
-> Applies to: v0.6.0 · Last reviewed: 2026-12-16
+> Applies to: v0.7.0 · Last reviewed: 2026-12-17
 
 How to upload documents, how to find them, what search can and cannot do, who sees what, and what the administrator runs. Technical details (indexes, ranking, measurements): [search.md](search.md).
 

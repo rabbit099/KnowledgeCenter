@@ -1,10 +1,53 @@
 # Changelog
 
-> Applies to: v0.6.0 · Last reviewed: 2026-12-16
+> Applies to: v0.7.0 · Last reviewed: 2026-12-18
 
 Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.7.0] - 2026-12-18
+
+Phase 6a, operations: encrypted backups and restore, updates and rollbacks with checks, the schedule, log rotation, monitoring with Zabbix, the first installation runbook. No migrations, no reindex (see Upgrade notes).
+
+### Added
+- **Backups** (Phase 6 stage A, ADR-041): `scripts/backup.sh` makes an encrypted backup of the running system — `pg_dump` of the database and the original files of exactly the versions in that dump, plus held uploads, streamed through age for two recipients (the administrator's and a spare key; private keys are never on the server), with `manifest.json` (app version, schema revisions, db image, counts), `SHA256SUMS` and a verification before the backup is final. `--dry-run` (plan only), `verify <dir> [--identity <key>]`, `prune [--dry-run]` (newest of each of 7 days, 4 weeks, 6 months), `status [--age-seconds]` and `BACKUP_DIR/status.json` for monitoring, a remote copy hook (`BACKUP_REMOTE_CMD`, rsync over SSH recommended), a disk space check, a lock and exit codes 0–7 (7: inconsistent twice, when versions are deleted during both the backup and its automatic second attempt); a failed or interrupted run never touches an existing backup. New settings `BACKUP_*` in `.env.example`. Needs `age` on the server (`apt-get install age`). Restore by hand until `restore.sh` (stage B): deployment-operations.md, Restore.
+- `make lint-shell` (shellcheck from the pinned actionlint image, part of `make lint`); `make smoke` makes, verifies and checks a backup of its synthetic data, including wrong input and the absence of file names in the output (needs `age`).
+- **Restore** (Phase 6 stage B, ADR-042): `scripts/restore.sh` restores a backup into an empty installation (a new machine or a separate Compose project): verification, database, files, migrations, a brake for missing files, removal again of files deleted before the backup, reconciliation of work that was only in the Redis queue (waiting and interrupted processing and OCR, index refreshes, page previews), `/ready` and counts against the manifest. Refuses a target with data (exit 8, `--force-overwrite` for a stopped one), a running target with data always (exit 9), and a backup of another release (exit 10: schema or db image); `--dry-run` shows the plan. Runbook for an empty machine and the measured RTO in deployment-operations.md.
+- `make restore-test`: backup and restore of a synthetic installation into a second project with a comparison of search results (three roles), versions, categories, previews, text and audit; in CI on every tag (images are published only after it passes) and on changes to scripts, Docker and Compose files. `make perf-backup N=20000` (manual) measures backup and restore on the synthetic corpus.
+- CLI: `baza-wiedzy schema-compare`, `storage-cleanup --dry-run` (also counts versions without their original file), `reprocess --after-restore`.
+- **Updates and rollbacks** (Phase 6 stage C, ADR-043): `scripts/update.sh <version>` checks everything first (lock, `.env` against the release's `.env.example` by name, `docker compose config`, disk, images pulled or loaded before anything stops, schema), requires a backup younger than 24 hours (`--backup` makes one), stops the workers, migrates, starts the new release, waits for `/ready` 5 × ok and checks the login page, a search probe and `search-check`; `--dry-run`; exit codes 0–16 with what to do; `logs/update.log`. `scripts/rollback.sh [<version>]` returns to the previous release on the newer schema (refused after a contract migration), then reconciles the search index and previews. Measured outage about 10 s.
+- One operations lock per Compose project for backup, restore, update and rollback (`scripts/lib/ops.sh`).
+- `make update-test` (also in CI): the previous release, seeded by its own code, updated, rolled back and updated again with data, searches, versions and previews compared; `make perf-update N=20000` (manual).
+- CLI: `baza-wiedzy rollback-check`, `baza-wiedzy search-probe`; `backup.sh status --latest`.
+- `update.sh` refuses (exit 18) to run from files that are not exactly the target release: a git checkout not at tag `vX.Y.Z` or with local changes (other than `.env` and `logs/`), or offline release files that differ from their `RELEASE.sha256`. The offline bundle now also contains the release files (`baza-wiedzy-release-X.Y.Z.tar.gz`; `offline_bundle.sh --files-only`).
+- **Schedule** (Phase 6 stage E, ADR-044): `sudo scripts/install_schedule.sh` installs systemd timers for the nightly backup (02:15), the weekly storage cleanup (`scripts/storage_cleanup.sh`, under the operations lock) and metrics every 5 minutes, optionally a monthly restore test; `--dry-run`, `--uninstall`, units verified with `systemd-analyze`; times in `.env` (`SCHEDULE_*`); `scripts/systemd/cron.example` as the cron alternative.
+- **Log rotation**: logrotate rule for `logs/*.log` (installed with the schedule); Docker log limits of every service are now tested.
+- **Monitoring with Zabbix**: `scripts/monitor.sh collect` writes `logs/metrics.json` (readiness, queue lengths of `ingestion`, `ocr`, `preview`, `search`, disk space, sizes, backup and restore-test age; numbers only), `monitor.sh get <key>` for a `UserParameter`; items, thresholds and the `/ready` HTTP check documented.
+- **Periodic restore test** (optional): `scripts/restore_drill.sh` restores the newest backup into a separate `<project>-drill` project, checks it and removes it again (name guard, local ports only, own subnets, separate drill key); also run by `make restore-test`.
+- **First installation runbook** (`installation.md`, EN/PL): from an empty VM to a monitored installation, each step marked human or script, with a checklist.
+
+### Changed
+- Backup documentation: the night window is a measured recommendation (search p95 479 ms without and 579 ms during a backup on 20,000 synthetic documents, four people searching).
+- `backup.sh` reports an unexpected failure with its line, and the first lines of PostgreSQL's message when the dump fails; it no longer fails on a database without files or held duplicates, or on a large database (the stream that reads the storage keys stops reading early); `backup.sh verify --identity` no longer fails on a large dump for the same reason, and `restore.sh` drains the dump too. `make smoke` backs up 30,000 extra versions with one-byte files to catch this kind of failure in CI.
+- `baza-wiedzy previews --missing` also renders again previews marked ready whose files are missing (after a restore: backups leave the previews out).
+- Dependabot: the `uv` entry also has the 14-day cooldown (ADR-035), now checked for every entry by a test.
+- `backup.sh` exit code 5 and `restore.sh` exit code 5 also mean "a restore, update or rollback of the same project runs" (the shared lock); `restore.sh` and `backup.sh` resolve relative paths of the Compose file against the installation directory.
+- The server layout no longer shows `backups/` inside the installation directory (`BACKUP_DIR` must be outside it); `logs/` holds `update.log`, `update.previous` and `releases/`.
+
+### Removed
+- The documented `env.backup` (a copy of `.env` inside each backup): secrets are kept separately now (deployment-operations.md, Backup).
+
+### Database
+- No migrations. Heads unchanged since 0.6.0: `core_0003`, `documents_0010`, `ingestion_0002`, `search_0003`. No reindex needed.
+
+### Upgrade notes
+- **Before the update** (once): `sudo apt-get install -y age logrotate`; make the two age key pairs on the administrator's computer and put the public keys on the server (deployment-operations.md, Backup, "Keys and encryption"); add the `BACKUP_*` lines of the release's `.env.example` to `.env` (`BACKUP_DIR` outside the installation directory). `update.sh` lists every missing variable by name and stops with exit code 11 until they are there.
+- **The installation directory becomes a git checkout at the release tag** (ADR-043; `update.sh` refuses anything else with exit code 18). If 0.6.0 was installed by copying files: `sudo git clone --branch v0.7.0 https://github.com/rabbit099/KnowledgeCenter.git /srv/baza-wiedzy.new`, copy `.env`, `secrets/` (and `logs/`, if any) into it keeping their owners and modes (`cp -a`), then swap the directories (`mv /srv/baza-wiedzy /srv/baza-wiedzy.0.6.0 && mv /srv/baza-wiedzy.new /srv/baza-wiedzy`). The data lives in the Docker volumes of the project `baza-wiedzy` and is not affected. Offline servers: the release files of the bundle (deployment-operations.md, Offline server).
+- **The update itself**, from the checkout of v0.7.0: `scripts/update.sh 0.7.0 --dry-run`, then `scripts/update.sh 0.7.0 --backup` (the first backup is made before anything stops; expected end: `updated 0.6.0 -> 0.7.0 in N s (unavailable about N s); login page, search probe and search-check OK`; about 10 s without service). Measured on synthetic data: deployment-operations.md, Updating.
+- **After the update**: `sudo scripts/install_schedule.sh` (timers and log rotation; remove any cron line you added for backups by hand), the Zabbix items (deployment-operations.md, Monitoring, Zabbix), and one restore test (`scripts/restore_drill.sh` with a drill key, or a restore onto an empty machine).
+- **Backups made while 0.6.0 runs** (the one before this update included) restore with the scripts of 0.7.0: `APP_VERSION=0.6.0` in the target's env file; `restore.sh` does the steps that 0.6.0 has no commands for. The restore drill runs the release of the backup, also right after the update.
+- **Rollback to 0.6.0** works (`scripts/rollback.sh`; no schema change in between); the scripts of 0.7.0 stay usable for backups. Keep the 0.6.0 images while backups made with it exist (ADR-042).
 
 ## [0.6.0] - 2026-12-16
 

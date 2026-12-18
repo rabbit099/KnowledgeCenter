@@ -112,6 +112,26 @@ def request(
     return list(rows)
 
 
+def forget_lost(db: Session, storage: LocalStorage) -> int:
+    """Versions marked "ready" whose page files are gone get no preview state again (NULL), so
+    `missing` finds them. Happens after a restore: backups leave derived/ out (ADR-041), the
+    database still says "ready". Returns how many were reset."""
+    lost = [
+        version_id
+        for version_id, key in db.execute(
+            select(Version.id, Version.storage_key).where(Version.preview_status == READY)
+        )
+        if not storage.preview_page(key, 1).is_file()
+    ]
+    for start in range(0, len(lost), 500):
+        db.execute(
+            update(Version)
+            .where(Version.id.in_(lost[start : start + 500]), Version.preview_status == READY)
+            .values(preview_status=None, preview_pages=None, preview_truncated=None)
+        )
+    return len(lost)
+
+
 def missing(db: Session, *, failed_too: bool = False, limit: int = 100_000) -> list[uuid.UUID]:
     """PDF versions worth a preview that have none: the latest and the published version of
     each document (like OCR, older versions are rarely opened; `previews ID` renders any)."""

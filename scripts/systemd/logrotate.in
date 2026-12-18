@@ -1,0 +1,15 @@
+# Rendered by scripts/install_schedule.sh (Phase 6 stage E) to /etc/logrotate.d/@UNIT@.
+# The scripts append to these files (they open them for each line or run), so no copytruncate
+# and no create: the next write creates the file again. They contain no secrets, file names or
+# titles (CLAUDE.md section 8). Docker's own logs are rotated by Docker (docker-compose.yml).
+@LOG_DIR@/*.log {
+    su @OWNER@ @GROUP@
+    weekly
+    maxsize 20M
+    rotate 12
+    missingok
+    notifempty
+    compress
+    delaycompress
+    nocreate
+}

@@ -6,7 +6,10 @@ Rules:
 - every file has the header line (`> Applies to: ...` / `> Dotyczy: ...`) as its first block;
 - both changelogs contain an `[Unreleased]` section;
 - every module package in src/baza_wiedzy/modules/<name>/ has
-  docs/en/modules/<name>.md and docs/pl/modules/<name>.md (CLAUDE.md section 6a).
+  docs/en/modules/<name>.md and docs/pl/modules/<name>.md (CLAUDE.md section 6a);
+- no page (nor a *.md file in the repository root) has a placeholder for the owner or an address
+  of the repository under the name of the installation directory: the commands must work as they
+  are written.
 
 Exit code 0 = OK, 1 = problems found (each one is printed).
 """
@@ -22,6 +25,11 @@ LANGS = {
     "pl": re.compile(r"^> Dotyczy: .+ · Ostatnia aktualizacja: \d{4}-\d{2}-\d{2}\s*$"),
 }
 UNRELEASED = "## [Unreleased]"
+REPOSITORY = "https://github.com/rabbit099/KnowledgeCenter.git"
+WRONG_ADDRESS = re.compile(
+    r"<(?:owner|właściciel|wlasciciel)>|baza-wiedzy\.git\b|github\.com[/:][^/\s]+/baza-wiedzy\b",
+    re.IGNORECASE,
+)
 
 
 def doc_files(root: Path) -> set[Path]:
@@ -60,6 +68,15 @@ def module_names(modules_dir: Path) -> list[str]:
     )
 
 
+def wrong_addresses(name: str, text: str) -> list[str]:
+    """Lines with an owner placeholder or a wrong repository address."""
+    return [
+        f"{name}:{number}: '{match.group(0)}' (the repository is {REPOSITORY})"
+        for number, line in enumerate(text.splitlines(), start=1)
+        for match in WRONG_ADDRESS.finditer(line)
+    ]
+
+
 def check(docs_dir: Path, modules_dir: Path | None = None) -> list[str]:
     problems: list[str] = []
     roots = {lang: docs_dir / lang for lang in LANGS}
@@ -79,6 +96,7 @@ def check(docs_dir: Path, modules_dir: Path | None = None) -> list[str]:
             text = (roots[lang] / rel).read_text(encoding="utf-8")
             if not header_line_ok(text, pattern):
                 problems.append(f"{lang}/{rel.as_posix()}: missing or malformed header line")
+            problems += wrong_addresses(f"{lang}/{rel.as_posix()}", text)
 
     for rel in sorted(files["en"] & files["pl"]):
         counts = {lang: headings((roots[lang] / rel).read_text(encoding="utf-8")) for lang in LANGS}
@@ -107,6 +125,8 @@ def check(docs_dir: Path, modules_dir: Path | None = None) -> list[str]:
 def main() -> int:
     repo = Path(__file__).resolve().parent.parent
     problems = check(repo / "docs", repo / "src" / "baza_wiedzy" / "modules")
+    for page in sorted(repo.glob("*.md")):
+        problems += wrong_addresses(page.name, page.read_text(encoding="utf-8"))
     if problems:
         print("Documentation check FAILED:")
         for problem in problems:

@@ -26,6 +26,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import func, select
 
 from baza_wiedzy.cli import main
@@ -46,6 +47,7 @@ from baza_wiedzy.modules.documents.models import (
 )
 from baza_wiedzy.modules.documents.storage import LocalStorage
 from baza_wiedzy.modules.ingestion import pipeline
+from baza_wiedzy.modules.ingestion import routes as ingestion_routes
 from baza_wiedzy.modules.ingestion import tasks as ingestion_tasks
 from baza_wiedzy.modules.ingestion.models import OutboxEntry, Part, Result
 from baza_wiedzy.modules.search import indexer
@@ -63,7 +65,10 @@ def word() -> str:
 @pytest.fixture(scope="module")
 def app(migrated: Settings) -> Iterator[FastAPI]:
     with pytest.MonkeyPatch.context() as patch:
+        # routes.py binds `enqueue` when it is first imported; it is imported above, before
+        # this patch, and patched here too, so no test after this module gets the stub.
         patch.setattr(ingestion_tasks, "enqueue", lambda *a, **k: None)
+        patch.setattr(ingestion_routes, "enqueue", lambda *a, **k: None)
         patch.setattr(search_tasks.refresh_document, "send", lambda *a, **k: None)
         app = create_app(
             migrated.model_copy(update={"db_pool_size": 4, "db_max_overflow": 0}),
@@ -644,6 +649,51 @@ def test_a_file_that_cannot_be_removed_is_retried_by_storage_cleanup(
     assert not path.exists()
     with app.state.session_factory() as db:
         assert db.get(FileDeletion, v2_row.storage_key) is None
+
+
+def test_storage_cleanup_dry_run_after_a_restore(
+    app: FastAPI,
+    clients: dict[str, TestClient],
+    migrated: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """restore.sh (ADR-041): report only; a version without its original file is the brake."""
+    owner = clients["owner"]
+    doc_id = upload(owner, text(word()))
+    version = versions(app, doc_id)[0]
+    path = file_of(app, version)
+    storage = LocalStorage(app.state.settings.storage_dir)
+    with app.state.session_factory() as db:
+        missing, looked_at = deletion.missing_originals(db, storage)
+    assert version.id not in missing and looked_at >= 1
+    gone = path.read_bytes()
+    path.unlink()
+    leftover = uuid.uuid4().hex
+    with app.state.session_factory.begin() as db:
+        db.add(FileDeletion(storage_key=leftover))
+    try:
+        with app.state.session_factory() as db:
+            missing, _ = deletion.missing_originals(db, storage)
+            assert version.id in missing and deletion.pending_file_deletions(db) >= 1
+        for name, value in (
+            ("DATABASE_URL", migrated.database_url),
+            ("REDIS_URL", migrated.redis_url),
+            ("SECRET_KEY", migrated.secret_key),
+            ("STORAGE_DIR", app.state.settings.storage_dir),
+        ):
+            monkeypatch.setenv(name, value)
+        capsys.readouterr()
+        assert main(["storage-cleanup", "--dry-run"]) == 1
+        out = capsys.readouterr().out
+        assert "nothing is removed" in out and str(version.id) in out
+        assert "Versions without their original file: " in out
+        with app.state.session_factory() as db:  # nothing done
+            assert db.get(FileDeletion, leftover) is not None
+    finally:
+        path.write_bytes(gone)
+        with app.state.session_factory.begin() as db:
+            db.execute(sa_delete(FileDeletion).where(FileDeletion.storage_key == leftover))
 
 
 def test_storage_cleanup_removes_unreferenced_originals_with_a_brake(

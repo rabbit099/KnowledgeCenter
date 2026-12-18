@@ -314,3 +314,15 @@ def unreferenced(
         )
         orphans += [k for k in chunk if k not in known]
     return orphans, len(keys)
+
+
+def missing_originals(db: Session, storage: LocalStorage) -> tuple[list[uuid.UUID], int]:
+    """Versions whose original file is not in storage (the brake of `storage-cleanup --dry-run`
+    after a restore, ADR-041), and the number of versions looked at."""
+    rows = db.execute(select(Version.id, Version.storage_key)).all()
+    return [vid for vid, key in rows if not storage.original_path(key).is_file()], len(rows)
+
+
+def pending_file_deletions(db: Session) -> int:
+    """Rows in doc_file_deletions (files of deleted versions still to be removed)."""
+    return len(db.scalars(select(FileDeletion.storage_key)).all())

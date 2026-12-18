@@ -269,6 +269,28 @@ def test_check_and_reindex_commands(
     assert main(["search-check"]) == 0
 
 
+def test_search_probe_counts_every_document_and_prints_no_phrase(
+    corpus: Corpus,
+    migrated: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # update.sh (ADR-043): one search through the whole path as a user who sees everything.
+    for name, value in (
+        ("DATABASE_URL", migrated.database_url),
+        ("REDIS_URL", migrated.redis_url),
+        ("STORAGE_DIR", migrated.storage_dir),
+        ("SECRET_KEY", migrated.secret_key),
+    ):
+        monkeypatch.setenv(name, value)
+    assert main(["search-probe"]) == 0
+    out = capsys.readouterr().out
+    total = int(out.split("Search probe: ")[1].split(" ")[0])
+    assert total >= 1  # the corpus has drafts, published and archived documents with "umowa"
+    for word in ("umowa", "dokument", "protokół"):
+        assert word not in out  # counts and time only
+
+
 def test_publication_and_archiving_take_effect_without_reindexing(corpus: Corpus) -> None:
     owner = corpus.clients[ANNA]
     word = "natychmiastowosc" + uuid.uuid4().hex[:6]

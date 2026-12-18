@@ -17,3 +17,9 @@ repos:
         language: system
         types: [python]
         pass_filenames: false
+      - id: executable-scripts
+        name: shell scripts are 100755 in the git index
+        entry: uv run pytest -q -p no:cacheprovider tests/unit/test_repository_hygiene.py -k executable
+        language: system
+        files: (^scripts/.*\.sh|^tests/ops/fake_tar/tar)$
+        pass_filenames: false

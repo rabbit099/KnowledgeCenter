@@ -105,6 +105,26 @@ def applied_revisions(script: ScriptDirectory, current: Iterable[str]) -> set[st
     return seen
 
 
+def contract_revisions(
+    script: ScriptDirectory, heads: Iterable[str], target: Iterable[str]
+) -> tuple[list[str], list[str]]:
+    """Revisions in `heads` but not reached from `target`, and those of them marked as contract.
+
+    Used by rollback.sh (ADR-043) through `baza-wiedzy rollback-check`, run in the CURRENT
+    (newer) image with the script heads of the release to go back to. Migrations are expand-only,
+    so the older release still runs on the newer schema; a migration that breaks it (contract:
+    drops or renames what the older code uses) sets `contract = True` at module level, and a
+    rollback past it is refused: only a restore of the backup from before the update helps.
+    """
+    newer = sorted(applied_revisions(script, heads) - applied_revisions(script, target))
+    contract = []
+    for rev_id in newer:
+        revision = script.get_revision(rev_id)
+        if revision is not None and getattr(revision.module, "contract", False) is True:
+            contract.append(rev_id)
+    return newer, contract
+
+
 def schema_status(
     expected: set[str], current: set[str], applied: set[str], unknown: set[str]
 ) -> CheckResult:

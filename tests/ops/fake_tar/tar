@@ -1,0 +1,14 @@
+#!/bin/sh
+# Test double for `make smoke` (ADR-041), never part of an image: installed as
+# /usr/local/bin/tar in the app container of the throwaway smoke stack, it permanently deletes
+# one version (through the deletion service, like "Usuń…") right before the real tar starts,
+# as many times as /tmp/fake-tar-deletes says. That is a version deleted while a backup runs,
+# after its dump and before its file archive. With /tmp/fake-tar-sleep it first waits that
+# many seconds (a run that can be interrupted at a known point).
+n="$(cat /tmp/fake-tar-deletes 2>/dev/null || echo 0)"
+if [ "$n" -gt 0 ]; then
+    echo $((n - 1)) > /tmp/fake-tar-deletes
+    python /tmp/delete_one_version.py >&2 || exit 99
+fi
+if [ -f /tmp/fake-tar-sleep ]; then sleep "$(cat /tmp/fake-tar-sleep)"; fi
+exec /usr/bin/tar "$@"

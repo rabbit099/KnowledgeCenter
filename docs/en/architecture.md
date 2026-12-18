@@ -1,6 +1,6 @@
 # Architecture
 
-> Applies to: v0.6.0 · Last reviewed: 2026-12-16
+> Applies to: v0.7.0 · Last reviewed: 2026-12-17
 
 ## Overview
 
@@ -27,7 +27,7 @@ Browser ──HTTPS──► Caddy ──► app (FastAPI + Jinja2 + HTMX)
 |---|---|---|---|
 | `proxy` | `baza-wiedzy-proxy` (Caddy, from `docker/caddy`) | TLS termination, reverse proxy, request size limit; runs as non-root on 8080/8443 inside the container | 80, 443 |
 | `app` | `baza-wiedzy-app` | Web UI, API, permissions, search queries | internal |
-| `worker` | `baza-wiedzy-worker` | Text extraction and indexing (queue `ingestion`; LibreOffice and pdfium in child processes); never runs OCR | none |
+| `worker` | `baza-wiedzy-worker` | Text extraction (queue `ingestion`; LibreOffice and pdfium in child processes), index refresh (queue `search`, ADR-036), page previews (queue `preview`, ADR-039); never runs OCR | none |
 | `ocr-worker` | `baza-wiedzy-worker` | OCR of scanned pages (queue `ocr`, one document at a time, own memory and CPU limits; ADR-033) | none |
 | `db` | `baza-wiedzy-db` | PostgreSQL 16 + Polish Hunspell dictionary | none |
 | `redis` | `redis` 8.10 | Job queue only (no business data); append-only file on, so queued jobs survive a restart; password required | none |
@@ -44,7 +44,9 @@ The worker, which parses untrusted files with native code, can reach only the da
 
 Redis licence: Redis 8 is offered under AGPLv3 (among others), which is acceptable for internal, unmodified use. If that is ever in doubt, [Valkey](https://valkey.io) (BSD-3-Clause) is a 1:1 replacement: change the `redis` image to `valkey/valkey` with a pinned tag; nothing else changes.
 
-`app`, `worker` and `ocr-worker` share the same Python code base and database models; they differ in image contents (the worker image carries Tesseract and LibreOffice; `ocr-worker` runs the same image) and start command (`--queues ingestion` / `--queues ocr`).
+`app`, `worker` and `ocr-worker` share the same Python code base and database models; they differ in image contents (the worker image carries Tesseract and LibreOffice; `ocr-worker` runs the same image) and start command (`--queues ingestion search preview` / `--queues ocr`).
+
+On the host, outside the containers, the operations scripts of `scripts/` work on the Compose project: `backup.sh`, `restore.sh`, `update.sh`, `rollback.sh` (one operations lock per project, ADR-041 to ADR-043) and the systemd timers of `install_schedule.sh` for the nightly backup, the storage cleanup, the metrics for Zabbix and the optional restore drill (ADR-044; deployment-operations.md, Schedule and log rotation).
 
 ## Modular structure
 

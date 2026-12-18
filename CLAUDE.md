@@ -22,7 +22,7 @@ Must have:
 - Login through Active Directory (LDAP over TLS) plus one local break-glass admin.
 - Default roles: Admin, Publisher, Reader.
 - Audit log (GDPR/RODO): who uploaded, published, downloaded, deleted, changed permissions, logged in.
-- Update mechanism (`scripts/update.sh`), backup and restore scripts, health endpoints.
+- Update mechanism (`scripts/update.sh`, `scripts/rollback.sh`), backup and restore scripts, health endpoints.
 
 Out of scope unless explicitly requested: SSO/Kerberos, per-category access control lists, semantic/AI search, UI in other languages, editing documents in the browser, comments, self-update from the web UI, OCR of standalone image files.
 
@@ -81,17 +81,17 @@ baza-wiedzy/
 │       ├── documents/     # module.py, routes, models, visibility.py, lifecycle.py, versions.py (new versions, title/description, history), download.py, batches.py (multi-upload results), categories.py + admin_routes.py (flat categories, ADR-037), deletion.py (hard deletion, file tombstones), duplicates.py (duplicate report, ADR-038), previews.py (page preview state, ADR-039), services/api.py, storage
 │       ├── ingestion/     # module.py, extractors/, pipeline.py, sandbox.py, outbox.py, language.py, tasks.py (queues ingestion, ocr, preview), ocr.py, preview.py + preview_child.py (page previews of PDFs, ADR-039), services/api.py
 │       └── search/        # module.py, models.py, backend.py (SearchBackend), postgres.py (queries, ranking), identifiers.py, indexer.py, tasks.py (search.refresh_document), snippets.py, routes, services/api.py
-├── tests/             # unit/, integration/, search_golden/, fixtures/ (synthetic generators: samples.py, ole2.py, msg.py; search_corpus.py: golden corpus + make probki)
-├── scripts/           # check_docs.py, check_release.py, smoke_test.sh, offline_bundle.sh, make_samples.py; later update.sh, rollback.sh, backup.sh, restore.sh
+├── tests/             # unit/, integration/, search_golden/, ops/ (scripts without a stack (test_restore_cli.py with a stand-in for docker), fake_tar/ for the smoke test, restore_check.py for make restore-test and make update-test), fixtures/ (synthetic generators: samples.py, ole2.py, msg.py; search_corpus.py: golden corpus + make probki)
+├── scripts/           # check_docs.py, check_release.py, smoke_test.sh, offline_bundle.sh, make_samples.py, test_clean.sh (make test-clean), backup.sh (ADR-041), restore.sh + restore_test.sh (ADR-042), perf_backup.sh, update.sh + rollback.sh + update_test.sh (ADR-043), lib/ops.sh (shared lock), install_schedule.sh + systemd/ (timers, logrotate, cron example), storage_cleanup.sh, monitor.sh, restore_drill.sh (ADR-044)
 ├── docs/
 │   ├── en/
 │   └── pl/
-└── .github/           # workflows/ci.yml, workflows/release.yml, dependabot.yml
+└── .github/           # workflows/ci.yml, workflows/release.yml, workflows/restore-test.yml, dependabot.yml
 ```
 
 ## 5. Commands (keep the Makefile as the single entry point)
 
-`make up` · `make down` · `make logs` · `make test` · `make test-db` · `make smoke` · `make lint` (incl. `make lint-workflows`) · `make fmt` · `make migrate` · `make revision branch=<branch> m="message"` · `make shell` · `make seed-samples` · `make probki DIR=<dir>` · `make perf N=<docs>` (manual) · `make perf-ocr PAGES=<n> [BEST=1]` (manual) · `make perf-preview DOCS=<n>` (manual) · `make relevance DIR=<docs> QUERIES=<file> AS=<user> [OCR=1]` (local only; company files never inside the public repository) · `make docs-check` · `make messages` · `make build`
+`make up` · `make down` · `make logs` · `make test` · `make test-clean` · `make test-db` · `make smoke` · `make lint` (incl. `make lint-workflows`, `make lint-shell`) · `make fmt` · `make migrate` · `make revision branch=<branch> m="message"` · `make shell` · `make seed-samples` · `make probki DIR=<dir>` · `make perf N=<docs>` (manual) · `make perf-ocr PAGES=<n> [BEST=1]` (manual) · `make perf-preview DOCS=<n>` (manual) · `make perf-backup N=<docs>` (manual) · `make perf-update N=<docs>` (manual) · `make restore-test` · `make update-test` · `make relevance DIR=<docs> QUERIES=<file> AS=<user> [OCR=1]` (local only; company files never inside the public repository) · `make docs-check` · `make messages` · `make build`
 
 If you add or rename a command, update this section and `docs/*/deployment-operations.md`.
 
@@ -104,7 +104,7 @@ If you add or rename a command, update this section and `docs/*/deployment-opera
 - All search code lives in `src/baza_wiedzy/modules/search/` behind a `SearchBackend` interface, so the engine can be replaced (fallback: Meilisearch) without touching the rest.
 - Configuration only through environment variables (pydantic-settings). Secrets through env or Docker secrets, never in the repo.
 - Database stores UTC; the UI shows Europe/Warsaw.
-- Migrations are forward-only and follow expand/contract so that version N−1 of the app still runs on the schema of version N. Never edit a migration that has been released.
+- Migrations are forward-only and follow expand/contract so that version N−1 of the app still runs on the schema of version N (`rollback.sh` relies on it). A migration that breaks N−1 (contract) sets `contract = True` at module level and is announced in the changelog; `rollback.sh` then refuses (ADR-043). Never edit a migration that has been released.
 - Original uploaded files are immutable. Derived files (OCR'd PDF, previews) are stored separately.
 
 ## 6a. Modular monolith
@@ -147,6 +147,7 @@ One codebase, one container image per role (`app`, `worker`), modules selected a
 - Audit log every login, upload, publish/unpublish, archive/restore, download, delete, role/permission change, setting change, CLI password reset. Searches are never audited.
 - Authors of other people's documents (list column, search results, author filter) only for `documents.services.api.can_see_authors` (ADR-030); for others the author is not read and an `author` parameter is ignored (no 403). Local passwords are reset with `baza-wiedzy users set-password` (local accounts only, never as an argument); no e-mail reset (ADR-029).
 - Logs, audit and error messages never contain document content, file names, e-mail subjects or search phrases. Search phrases travel in URLs, so the proxy log drops query strings, `Referer`, `HX-Current-URL`, redirect targets, `Content-Disposition` and `X-CSRF-Token`, the app access log drops query strings, and database exceptions are logged without their message (ADR-025). `make smoke` checks it.
+- Backups (ADR-041) are encrypted with age for two recipients on the way to the disk; `restore.sh` never overwrites a running installation (ADR-042) (never a plain dump or tar on disk); the age private keys and `.env` are never inside a backup or on the server's backup path; operations scripts print counts, sizes and random IDs only. Shell scripts pass `make lint-shell`, avoid `| grep -q` (pipefail), are idempotent, have documented exit codes and a `--dry-run` where they delete or overwrite.
 - Test fixtures are synthetic. Never commit real company documents or real mail. The repository is public: real documents and queries are evaluated only locally with `make relevance` (inputs outside the repository, output never committed or pasted).
 
 ## 9. Documentation rules (MANDATORY)
@@ -159,7 +160,7 @@ The documentation is part of the product and you maintain it.
 - Add an entry under `[Unreleased]` in `docs/en/changelog.md` and `docs/pl/changelog.md` for every user-visible or operator-visible change.
 - Architectural or technology decisions go to `docs/en/decisions.md` / `docs/pl/decisions.md` as a new ADR entry. Do not rewrite old ADRs; supersede them.
 - Tick the checklist in `docs/*/README.md` when a roadmap item is finished.
-- `scripts/check_docs.py` (run by `make docs-check` and in CI) verifies: same file set in `en/` and `pl/`, same number of H2/H3 headings per file pair, the header line is present, `[Unreleased]` exists in both changelogs, every module in `src/baza_wiedzy/modules/` has `docs/en/modules/<name>.md` and `docs/pl/modules/<name>.md`. Keep it passing.
+- `scripts/check_docs.py` (run by `make docs-check` and in CI) verifies: same file set in `en/` and `pl/`, same number of H2/H3 headings per file pair, the header line is present, `[Unreleased]` exists in both changelogs, every module in `src/baza_wiedzy/modules/` has `docs/en/modules/<name>.md` and `docs/pl/modules/<name>.md`, no owner placeholder and no wrong repository address (the repository is `https://github.com/rabbit099/KnowledgeCenter.git`; images are `ghcr.io/rabbit099/baza-wiedzy-*`). Keep it passing.
 - Write for a future operator who has not seen the code: exact commands, expected output, what to do when it fails.
 
 ## 10. Testing rules
@@ -167,6 +168,7 @@ The documentation is part of the product and you maintain it.
 - New behaviour comes with tests. Bug fixes come with a regression test.
 - Unit tests for extractors use small synthetic fixtures for each format, including: a text PDF, a scanned PDF, DOCX with a table, DOC, TXT in UTF-8 and Windows-1250, EML with a PDF attachment, MSG with an attachment.
 - Integration tests run against real Postgres and Redis in Docker (no mocking the database).
+- Tests depend only on tracked files: never on `.env`, `logs/`, `secrets/`, `backups/`, `perf-results/` or other local files, and they write only to temporary directories (guarded in `tests/ops/conftest.py`). A test that needs a tool (age, logrotate, systemd-analyze, Docker, Tesseract, LibreOffice) is skipped with a reason when it is missing, and does not compare a tool's output whitespace by whitespace (versions differ).
 - Permission tests: a matrix of roles × actions, including "reader cannot see drafts" and "reader cannot find drafts through search".
 - A performance test generates a synthetic corpus of 20,000 documents; search p95 target < 500 ms.
 
@@ -177,8 +179,9 @@ Data in the repository is synthetic only. Phone numbers from the range 600 100 x
 ## 11. Git workflow
 
 - Feature branches, small commits, Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`).
+- Before every push: commit, then `make test-clean` (`make test` of the commit in a clean worktree, as in CI) besides `make lint` and `make docs-check`. A green `make test` in the working directory is not enough.
 - `main` is protected; CI (lint, types, tests, docs-check, image build) must pass.
-- Releases: SemVer tags `vX.Y.Z` trigger image builds to GHCR. The tag must equal `version` in `pyproject.toml` and both changelogs must have a `## [X.Y.Z]` section (`scripts/check_release.py`). The changelog `[Unreleased]` section becomes the new version. Workflow actions are pinned to commit SHAs; only the release publish job may write packages. Workflows are checked by `make lint` (actionlint, pinned image) and `tests/unit/test_github_config.py`: GitHub rejects a workflow with a YAML error as a whole and runs nothing, so quote step names containing `: ` or ` #`.
+- Releases: SemVer tags `vX.Y.Z` trigger image builds to GHCR, published only after CI and the restore and update tests pass. The tag must equal `version` in `pyproject.toml` and both changelogs must have a `## [X.Y.Z]` section (`scripts/check_release.py`). The changelog `[Unreleased]` section becomes the new version. Workflow actions are pinned to commit SHAs; only the release publish job may write packages. Workflows are checked by `make lint` (actionlint, pinned image) and `tests/unit/test_github_config.py`: GitHub rejects a workflow with a YAML error as a whole and runs nothing, so quote step names containing `: ` or ` #`.
 
 ## 12. Definition of done
 
@@ -189,7 +192,7 @@ Code works and is typed; tests pass; `make lint` and `make docs-check` pass; doc
 - Before touching more than one file or making a design choice, state a short plan and wait for approval if the plan deviates from this file.
 - Ask when a requirement is ambiguous. Do not silently expand scope.
 - Prefer boring, well-known solutions. No new dependency without a reason written in the ADR log.
-- Dependency cooldown (ADR-035): `exclude-newer` in `pyproject.toml` is the review date minus 14 days and moves only at the monthly dependency review; Docker tags and Dependabot updates are at least 14 days old. Exceptions only for security fixes, through `exclude-newer-package`, documented (comment, ADR-015, changelog) and removed at the next review.
+- Dependency cooldown (ADR-035): `exclude-newer` in `pyproject.toml` is the review date minus 14 days and moves only at the monthly dependency review; Docker tags and Dependabot updates are at least 14 days old (`cooldown: default-days: 14` in every `.github/dependabot.yml` entry, tested). Exceptions only for security fixes, through `exclude-newer-package`, documented (comment, ADR-015, changelog) and removed at the next review.
 - At the end of each task report: what changed, how to test it manually, which docs were updated, open questions.
 
 ## 14. Open questions (mirror of `docs/en/decisions.md`)
@@ -197,7 +200,7 @@ Code works and is typed; tests pass; `make lint` and `make docs-check` pass; doc
 1. Decided 2026-11-12: a Publisher publishes only their own documents; `documents.publish_any` is not part of the Publisher role.
 2. Retention policy for archived documents and audit log (GDPR/RODO). Proposal: audit log 24 months, to be confirmed with the legal department / IOD.
 3. TLS: working assumption internal CA (`TLS_MODE=files`), Let's Encrypt (`acme`) as a variant; to be confirmed with the domain administrator.
-4. Backup destination and monitoring integration (`/ready` exists; backup scripts come in Phase 6; destination decided later).
+4. Backup destination and monitoring integration: `scripts/backup.sh` copies off the machine through the `BACKUP_REMOTE_CMD` hook (rsync over SSH recommended) and writes `status.json` for monitoring (ADR-041); the destination host is chosen by the operator; Zabbix items, thresholds and `scripts/monitor.sh` in ADR-044.
 5. Decided 2026-11-12: Readers do not see archived documents.
 6. Is a virus scan (ClamAV) required by company policy? Default: optional `antivirus` profile, off.
 7. Decided 2026-12-07: about 40 users and about 100 documents at start, plus an import of older documents of unknown size; design target unchanged (20,000 documents, 100 users).

@@ -135,6 +135,7 @@ __all__ = [
     "finish",
     "finish_ocr",
     "finish_preview",
+    "forget_lost_previews",
     "get_visible_document",
     "get_visible_version",
     "ids_with_status",
@@ -274,6 +275,11 @@ def can_reprocess(user: CurrentUser, document: Document) -> bool:
 
 def email_metadata_of(db: Session, version_id: uuid.UUID) -> EmailMetadata | None:
     return db.get(EmailMetadata, version_id)
+
+
+def forget_lost_previews(db: Session, storage_dir: str | Path) -> int:
+    """Reset "ready" previews whose page files are missing (after a restore; ADR-041)."""
+    return previews.forget_lost(db, LocalStorage(storage_dir))
 
 
 def finish_preview(

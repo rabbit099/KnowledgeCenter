@@ -1,6 +1,6 @@
 # Uwierzytelnianie, uprawnienia i audyt
 
-> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
+> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-17
 
 ## Uwierzytelnianie
 

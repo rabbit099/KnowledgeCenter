@@ -1,6 +1,6 @@
 # Architektura
 
-> Dotyczy: v0.6.0 · Ostatnia aktualizacja: 2026-12-16
+> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-17
 
 ## Przegląd
 
@@ -27,7 +27,7 @@ Przeglądarka ──HTTPS──► Caddy ──► app (FastAPI + Jinja2 + HTMX)
 |---|---|---|---|
 | `proxy` | `baza-wiedzy-proxy` (Caddy, z `docker/caddy`) | Terminacja TLS, reverse proxy, limit rozmiaru żądania; działa bez roota na portach 8080/8443 wewnątrz kontenera | 80, 443 |
 | `app` | `baza-wiedzy-app` | Interfejs WWW, API, uprawnienia, zapytania wyszukiwania | wewnętrzny |
-| `worker` | `baza-wiedzy-worker` | Wyciąganie tekstu i indeksacja (kolejka `ingestion`; LibreOffice i pdfium w procesach potomnych); nigdy nie uruchamia OCR | brak |
+| `worker` | `baza-wiedzy-worker` | Wyciąganie tekstu (kolejka `ingestion`; LibreOffice i pdfium w procesach potomnych), odświeżanie indeksu (kolejka `search`, ADR-036), podglądy stron (kolejka `preview`, ADR-039); nigdy nie uruchamia OCR | brak |
 | `ocr-worker` | `baza-wiedzy-worker` | OCR zeskanowanych stron (kolejka `ocr`, jeden dokument naraz, własne limity pamięci i CPU; ADR-033) | brak |
 | `db` | `baza-wiedzy-db` | PostgreSQL 16 + słownik Hunspell dla polskiego | brak |
 | `redis` | `redis` 8.10 | Tylko kolejka zadań (bez danych biznesowych); włączony plik append-only, więc zadania w kolejce przetrwają restart; wymagane hasło | brak |
@@ -44,7 +44,9 @@ Worker, który parsuje niezaufane pliki kodem natywnym, sięga tylko do bazy, Re
 
 Licencja Redisa: Redis 8 jest dostępny m.in. na AGPLv3, co jest akceptowalne przy użyciu wewnętrznym bez modyfikacji. Gdyby to kiedyś budziło wątpliwości, zamiennikiem 1:1 jest [Valkey](https://valkey.io) (BSD-3-Clause): zmień obraz `redis` na `valkey/valkey` z przypiętym tagiem; nic więcej się nie zmienia.
 
-`app`, `worker` i `ocr-worker` mają wspólny kod Pythona i modele bazy; różnią się zawartością obrazu (obraz workera ma Tesseract i LibreOffice; `ocr-worker` używa tego samego obrazu) oraz poleceniem startowym (`--queues ingestion` / `--queues ocr`).
+`app`, `worker` i `ocr-worker` mają wspólny kod Pythona i modele bazy; różnią się zawartością obrazu (obraz workera ma Tesseract i LibreOffice; `ocr-worker` używa tego samego obrazu) oraz poleceniem startowym (`--queues ingestion search preview` / `--queues ocr`).
+
+Na hoście, poza kontenerami, na projekcie Compose działają skrypty operacyjne ze `scripts/`: `backup.sh`, `restore.sh`, `update.sh`, `rollback.sh` (jedna blokada operacji na projekt, ADR-041 do ADR-043) oraz timery systemd z `install_schedule.sh` dla nocnej kopii, sprzątania magazynu, metryk dla Zabbixa i opcjonalnego testu odtwarzania (ADR-044; deployment-operations.md, Harmonogram i rotacja logów).
 
 ## Struktura modularna
 

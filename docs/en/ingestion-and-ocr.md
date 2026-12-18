@@ -1,6 +1,6 @@
 # Ingestion and OCR
 
-> Applies to: v0.6.0 · Last reviewed: 2026-12-16
+> Applies to: v0.7.0 · Last reviewed: 2026-12-17
 
 How an uploaded file becomes searchable text. Upload validation and storage belong to the `documents` module; the processing described here belongs to the `ingestion` module (see [modules/ingestion.md](modules/ingestion.md)).
 
@@ -127,7 +127,7 @@ At every worker start (one process per start does steps 2–4, guarded by a Redi
 3. Versions in `pending` are enqueued again (a version that is already queued is skipped by the second job).
 4. Undelivered events are delivered; delivered ones older than `OUTBOX_RETENTION_DAYS` (7) are removed.
 
-The same work on demand: `baza-wiedzy reprocess --stuck` (steps 2–3) and `baza-wiedzy events redeliver` (step 4).
+The same work on demand: `baza-wiedzy reprocess --stuck` (steps 2–3) and `baza-wiedzy events redeliver` (step 4). After a restore (ADR-042) `restore.sh` runs `baza-wiedzy reprocess --after-restore` before any worker starts: the Redis queue is not in the backup, so every version in `processing` (whatever its age) and every OCR attempt `running` or `queued` goes back to the queue at once, without using up an attempt as failed.
 
 ### Virus scan hook
 
