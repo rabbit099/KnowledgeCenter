@@ -1,6 +1,6 @@
 # Baza Wiedzy — Documentation (English)
 
-> Applies to: v0.7.0 · Last reviewed: 2026-12-17
+> Applies to: v0.7.0 · Last reviewed: 2026-12-18
 
 Baza Wiedzy ("Knowledge Base", working name) is an internal web application. People upload documents (PDF, DOCX, DOC, TXT, EML, MSG); the system reads their text (OCR for scans) and finds documents containing a typed phrase. It runs in Docker on a Linux server.
 
@@ -105,4 +105,5 @@ Tick items when they are finished and documented.
 - [ ] Evaluate (backlog): typo correction in the text (vocabulary from `ts_stat` + trigrams); failed versions findable by title (a dictionary without diacritics was evaluated and rejected, ADR-028)
 - [ ] Spike (backlog): PDF with a text layer without Ghostscript (a searchable PDF as a derived file, deferred in ADR-040; ADR-031 keeps text only; Ghostscript, AGPL, comes back only by the owner's decision)
 - [ ] Search under concurrency: fewer relations per statement or PostgreSQL 18, if more than ~10 searches/s are needed (ADR-028); memory settings before 100,000 documents
+- [ ] Backlog: a performance baseline on the target server (4 vCPU) during the pilot, before real documents are loaded; compare with the laptop figures only as a trend
 - [ ] Delete or shorten old proxy logs from before 0.4.0 if they may contain CSRF tokens (changelog 0.4.0, Security)

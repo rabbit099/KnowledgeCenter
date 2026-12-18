@@ -1,6 +1,6 @@
 # Baza Wiedzy — Dokumentacja (polski)
 
-> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-17
+> Dotyczy: v0.7.0 · Ostatnia aktualizacja: 2026-12-18
 
 Baza Wiedzy (nazwa robocza) to wewnętrzna aplikacja webowa. Użytkownicy wgrywają dokumenty (PDF, DOCX, DOC, TXT, EML, MSG), system odczytuje ich tekst (OCR dla skanów) i wyszukuje dokumenty zawierające wpisaną frazę. Działa w Dockerze na serwerze z Linuksem.
 
@@ -105,4 +105,5 @@ Zaznaczaj punkty dopiero wtedy, gdy są skończone i opisane w dokumentacji.
 - [ ] Do oceny (backlog): poprawianie literówek w treści (słownik słów z `ts_stat` + trigramy); wersje z błędem przetwarzania znajdowane po tytule (słownik bez polskich znaków oceniony i odrzucony, ADR-028)
 - [ ] Spike (backlog): PDF z warstwą tekstu bez Ghostscriptu (przeszukiwalny PDF jako plik pochodny, odroczony w ADR-040; ADR-031 zachowuje tylko tekst; Ghostscript, AGPL, wraca tylko decyzją właściciela)
 - [ ] Wyszukiwanie przy równoległości: mniej relacji na instrukcję albo PostgreSQL 18, jeśli potrzeba więcej niż ~10 wyszukiwań/s (ADR-028); ustawienia pamięci przed 100 000 dokumentów
+- [ ] Backlog: baza odniesienia wydajności na serwerze docelowym (4 vCPU) podczas pilotażu, przed załadowaniem prawdziwych dokumentów; porównanie z liczbami z laptopa tylko jako trend
 - [ ] Usunąć albo skrócić stare logi proxy sprzed 0.4.0, jeśli mogą zawierać tokeny CSRF (dziennik zmian 0.4.0, Security)
